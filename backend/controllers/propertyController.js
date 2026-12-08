@@ -18,6 +18,17 @@ import { getListingEligibility, isFreeAccessActive } from '../utils/listingEligi
 import { safeRecordSubscriptionLead } from '../utils/subscriptionLead.js';
 import { rankSuggestions, titleCaseCity, displayPropertyType, displayAvailability, displayBhk } from '../utils/searchSuggestions.js';
 import { buildZeroResultAlternatives } from '../utils/zeroResultRecovery.js';
+import {
+  extractBhkIntents,
+  parseBhkValues,
+  buildBhkMatch,
+  buildBhkScore,
+  bhkCombinedRegex,
+  collectListingBhks,
+  resolveTerm,
+  termRegexes,
+  looseSource
+} from '../utils/searchQueryNormalizer.js';
 import { recordSearch, recordSearchOutcome, getSearchAnalytics } from '../services/searchAnalyticsService.js';
 import { getIO } from '../sockets.js';
 
@@ -833,7 +844,6 @@ export const getPublicProperties = async (req, res) => {
   try {
     const {
       ids,
-      search,
       type,
       minPrice,
       maxPrice,
@@ -846,8 +856,7 @@ export const getPublicProperties = async (req, res) => {
       subType,
       availability,
       city,
-      // Rent specific
-      bhkType,
+      // Rent specific (bhkType is read below, after free-text BHK lifting)
       furnishing,
       // PG specific
       gender,
@@ -862,7 +871,6 @@ export const getPublicProperties = async (req, res) => {
       purchaseType,
       propertyCategory,
       transactionType,
-      areas,
       builder,
       excludeAvailability,
       possessionYear,
@@ -873,6 +881,39 @@ export const getPublicProperties = async (req, res) => {
       projectDensity,
       tab
     } = req.query;
+    let { search, areas, bhkType } = req.query;
+
+    // Free text can hide a configuration: "2bhkk", "2 bedroom sarthak", "two bhk
+    // in bengaluru". Lift it into the BHK filter and keep the rest as the text,
+    // so "2bhkk" is never searched as if it were a place name.
+    const liftBhk = (value) => {
+      if (typeof value !== 'string' || !value.trim()) return value;
+      const parts = value.split(',').map((s) => s.trim()).filter(Boolean);
+      const kept = [];
+      parts.forEach((part) => {
+        const { values, rest } = extractBhkIntents(part);
+        if (values.length) {
+          bhkType = [bhkType, ...values].filter(Boolean).join(',');
+          if (rest && !/^(in|at|near|for|properties|property|flats?|homes?)$/i.test(rest)) {
+            kept.push(rest.replace(/^(in|at|near|for)\s+/i, ''));
+          }
+        } else {
+          kept.push(part);
+        }
+      });
+      return kept.join(',');
+    };
+    search = liftBhk(search);
+    areas = liftBhk(areas);
+
+    // Typo tolerance: each name / place term also searches the stored spellings
+    // it's most likely a typo of ("sarthk vila" → "Sarthak Villa"), but only when
+    // the term as typed matches nothing — correct input stays precise.
+    const areaTerms = typeof areas === 'string'
+      ? await Promise.all(areas.split(',').map((a) => a.trim()).filter(Boolean).slice(0, 10).map(resolveTerm))
+      : [];
+    const searchResolved = typeof search === 'string' && search.trim() ? await resolveTerm(search) : null;
+    const { intents: bhkIntents, other: bhkOther } = parseBhkValues(bhkType);
 
     const pipeline = [];
 
@@ -1049,19 +1090,13 @@ export const getPublicProperties = async (req, res) => {
       }
     }
 
-    if (search) {
-      const regex = safeRegex(search);
+    if (searchResolved) {
+      const regexes = [safeRegex(search), ...termRegexes(searchResolved)];
       const searchOr = [
-        { propertyName: regex },
-        { "address.city": regex },
-        { "address.area": regex },
-        { "address.fullAddress": regex },
-        { propertyType: regex },
-        { transactionType: regex },
-        { propertyCategory: regex },
-        { description: regex },
-        { shortDescription: regex }
-      ];
+        'propertyName', 'propertyTitle', 'title', 'rentDetails.societyName', 'buyDetails.societyName',
+        'address.city', 'address.area', 'address.locality', 'address.fullAddress', 'dynamicData.locality', 'dynamicData.city',
+        'propertyType', 'transactionType', 'propertyCategory', 'description', 'shortDescription'
+      ].map((f) => ({ [f]: { $in: regexes } }));
 
       if (matchConditions.$or) {
         matchConditions.$and = [
@@ -1115,59 +1150,13 @@ export const getPublicProperties = async (req, res) => {
     }
 
     // 2.1 Property Specific Filters
-    if (bhkType) {
-      const bhkValues = bhkType.split(',').map(t => t.trim()).filter(Boolean);
-      const bhkRegexList = [];
-      const bhkNumbers = [];   // exact numeric matches (bedrooms stored as a number)
-      let bhkMinNumber = null; // "4+BHK" → 4 or more
-      bhkValues.forEach(t => {
-        const numMatch = t.match(/\d+/);
-        if (!numMatch) {
-          bhkRegexList.push(new RegExp(t.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&'), 'i'));
-          return;
-        }
-        const num = parseInt(numMatch[0], 10);
-        if (t.includes('+')) {
-          // N or more: "4 BHK", "5 BHK", "5+", "10 BHK" … for 4+.
-          const digits = num <= 9 ? `(?:[${num}-9]|[1-9]\\d)` : `[1-9]\\d`;
-          bhkRegexList.push(new RegExp(`(?:^|[^0-9])${digits}\\s*\\+?\\s*(?:BHK|bed)|^${digits}\\s*\\+?$`, 'i'));
-          bhkMinNumber = bhkMinNumber === null ? num : Math.min(bhkMinNumber, num);
-        } else {
-          // "(^|non-digit)3 BHK" so "13 BHK" doesn't count as 3; 1 BHK also covers "1 RK".
-          const unit = num === 1 ? '(?:BHK|RK)' : 'BHK';
-          bhkRegexList.push(new RegExp(`(?:^|[^0-9])${num}\\s*${unit}|^${num}$`, 'i'));
-          bhkNumbers.push(num);
-        }
-      });
-
-      // Simple listings keep the BHK on one field; builder projects keep it per
-      // unit in their Step 4 repeaters (promoted to `unitConfigurations`), which
-      // the old filter never looked at — so every project was missed.
-      const BHK_TEXT_FIELDS = [
-        'dynamicData.bhkType',
-        'dynamicData.bhk',
-        'dynamicData.bedrooms',
-        'rentDetails.type',
-        'buyDetails.bhkType',
-        'buyDetails.type',
-        'unitConfigurations.unitType',
-        'unitConfigurations.villaType',
-        'dynamicData.unitConfigurations.unitType',
-        'dynamicData.villaConfigurations.villaType',
-        'dynamicData.rentalConfigurations.unitType',
-        'dynamicData.villaTypes',
-        'dynamicData.floorPlans.configName',
-        'propertyName'
-      ];
-      const BHK_NUMBER_FIELDS = ['dynamicData.bedrooms', 'dynamicData.bhk'];
-
-      const bhkOr = BHK_TEXT_FIELDS.map(f => ({ [f]: { $in: bhkRegexList } }));
-      BHK_NUMBER_FIELDS.forEach(f => {
-        if (bhkNumbers.length) bhkOr.push({ [f]: { $in: bhkNumbers } });
-        if (bhkMinNumber !== null) bhkOr.push({ [f]: { $gte: bhkMinNumber } });
-      });
-
-      const bhkMatch = { $or: bhkOr };
+    // Several values are a union ("2BHK,3BHK,4BHK" = any of them). A listing
+    // offers a configuration if it's in its structured data (incl. builder
+    // projects' per-unit `unitConfigurations`), its name/title ("Sarthak Villa –
+    // 2 & 3 BHK") or its description. "2 & 3 BHK" / "2/3 BHK" count for both;
+    // "12 BHK" never counts as 2. Ranking below puts the stronger match first.
+    if (bhkIntents.length || bhkOther.length) {
+      const bhkMatch = buildBhkMatch(bhkIntents, bhkOther);
 
       if (matchConditions.$and) {
         matchConditions.$and.push(bhkMatch);
@@ -1470,28 +1459,20 @@ export const getPublicProperties = async (req, res) => {
       }
     }
 
-    if (areas) {
-      const areaQueries = areas.split(',').map(a => {
-        const escaped = a.trim().replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&');
-        const regex = new RegExp(escaped, 'i');
+    if (areaTerms.length) {
+      const areaQueries = areaTerms.map(resolved => {
+        // The term as typed (forgiving doubled letters / spacing) plus, when that
+        // finds nothing, the stored names it's most likely a typo of.
+        const regexes = [new RegExp(escapeRegex(resolved.term), 'i'), ...termRegexes(resolved)];
         // Same name / place fields the search-sheet suggestions read, so every
         // suggested listing is found again here.
         return {
           $or: [
-            { 'address.area': regex },
-            { 'address.locality': regex },
-            { propertyName: regex },
-            { propertyTitle: regex },
-            { title: regex },
-            { 'rentDetails.societyName': regex },
-            { 'buyDetails.societyName': regex },
-            { 'dynamicData.locality': regex },
-            { 'dynamicData.city': regex },
-            { 'address.city': regex },
-            { 'address.district': regex },
-            { 'address.state': regex },
-            { 'address.fullAddress': regex }
-          ]
+            'address.area', 'address.locality', 'propertyName', 'propertyTitle', 'title',
+            'rentDetails.societyName', 'buyDetails.societyName', 'dynamicData.locality',
+            'dynamicData.city', 'dynamicData.projectName', 'address.city', 'address.district',
+            'address.state', 'address.fullAddress'
+          ].map(f => ({ [f]: { $in: regexes } }))
         };
       });
       const areaMatch = { $or: areaQueries };
@@ -1901,19 +1882,49 @@ export const getPublicProperties = async (req, res) => {
     // not supposed to decide. Scored (not filtered), so the result set is
     // unchanged — only its order improves.
     const searchTerm = typeof search === 'string' ? search.trim() : '';
-    const matchStrengthScore = searchTerm
-      ? {
-          $add: [
-            { $cond: [{ $regexMatch: { input: { $ifNull: ['$propertyName', ''] }, regex: escapeRegex(searchTerm), options: 'i' } }, 25, 0] },
-            { $cond: [{ $regexMatch: { input: { $ifNull: ['$address.area', ''] }, regex: escapeRegex(searchTerm), options: 'i' } }, 20, 0] },
-            { $cond: [{ $regexMatch: { input: { $ifNull: ['$address.city', ''] }, regex: escapeRegex(searchTerm), options: 'i' } }, 16, 0] },
-            { $cond: [{ $regexMatch: { input: { $ifNull: ['$propertyType', ''] }, regex: escapeRegex(searchTerm), options: 'i' } }, 10, 0] },
-            { $cond: [{ $regexMatch: { input: { $ifNull: ['$address.fullAddress', ''] }, regex: escapeRegex(searchTerm), options: 'i' } }, 6, 0] },
-            // Weakest signal — a passing mention in prose.
-            { $cond: [{ $regexMatch: { input: { $ifNull: ['$description', ''] }, regex: escapeRegex(searchTerm), options: 'i' } }, 3, 0] }
-          ]
-        }
-      : 0;
+    const str = (path) => ({ $convert: { input: `$${path}`, to: 'string', onError: '', onNull: '' } });
+    const hit = (paths, regex) => ({ $or: paths.map((p) => ({ $regexMatch: { input: str(p), regex, options: 'i' } })) });
+    const NAME_PATHS = ['propertyName', 'propertyTitle', 'title', 'rentDetails.societyName', 'buyDetails.societyName', 'dynamicData.projectName'];
+    const PLACE_PATHS = ['address.area', 'address.locality', 'dynamicData.locality'];
+    const scoreParts = [];
+
+    if (searchTerm) {
+      scoreParts.push(
+        { $cond: [{ $regexMatch: { input: str('propertyName'), regex: escapeRegex(searchTerm), options: 'i' } }, 25, 0] },
+        { $cond: [{ $regexMatch: { input: str('address.area'), regex: escapeRegex(searchTerm), options: 'i' } }, 20, 0] },
+        { $cond: [{ $regexMatch: { input: str('address.city'), regex: escapeRegex(searchTerm), options: 'i' } }, 16, 0] },
+        { $cond: [{ $regexMatch: { input: str('propertyType'), regex: escapeRegex(searchTerm), options: 'i' } }, 10, 0] },
+        { $cond: [{ $regexMatch: { input: str('address.fullAddress'), regex: escapeRegex(searchTerm), options: 'i' } }, 6, 0] },
+        // Weakest signal — a passing mention in prose.
+        { $cond: [{ $regexMatch: { input: str('description'), regex: escapeRegex(searchTerm), options: 'i' } }, 3, 0] }
+      );
+      // Typo-corrected hit ("sarthk vila" → "Sarthak Villa") ranks just below an exact one.
+      if (searchResolved?.fuzzy.length) {
+        const fz = searchResolved.fuzzy.map(escapeRegex).join('|');
+        scoreParts.push({ $cond: [hit(NAME_PATHS, fz), 20, { $cond: [hit(PLACE_PATHS, fz), 15, 0] }] });
+      }
+    }
+
+    // Area chips that name a project / locality (not just the city everybody is
+    // browsing): a listing named after the chip outranks one that merely sits in
+    // that locality; a typo-corrected name ranks just below an exact one.
+    const namedAreaTerms = areaTerms.filter((t) => !t.isCity && t.exact);
+    if (namedAreaTerms.length) {
+      const exactSrc = namedAreaTerms.map((t) => `(?:${t.exact})`).join('|');
+      const fuzzySrc = namedAreaTerms.flatMap((t) => t.fuzzy).map(escapeRegex).join('|');
+      scoreParts.push({
+        $cond: [hit(NAME_PATHS, exactSrc), 25,
+          fuzzySrc ? { $cond: [hit(NAME_PATHS, fuzzySrc), 20,
+            { $cond: [hit(PLACE_PATHS, exactSrc), 15, { $cond: [hit(PLACE_PATHS, fuzzySrc), 12, 0] }] }] }
+          : { $cond: [hit(PLACE_PATHS, exactSrc), 15, 0] }]
+      });
+    }
+
+    // Asked configuration stated in the name (30) > structured data (20) > description only (5).
+    if (bhkIntents.length) scoreParts.push(buildBhkScore(bhkIntents));
+
+    const matchStrengthScore = scoreParts.length ? { $add: scoreParts } : 0;
+    const hasRelevanceIntent = !!(searchTerm || namedAreaTerms.length || bhkIntents.length);
 
     pipeline.push({
       $addFields: {
@@ -2188,7 +2199,7 @@ export const getPublicProperties = async (req, res) => {
     // relevance. With a free-text search, relevance leads instead — a listing
     // whose name/locality actually matches must not be buried under a paid one
     // — and tier still counts via its share of relevanceScore.
-    const defaultSort = searchTerm
+    const defaultSort = hasRelevanceIntent
       ? { relevanceScore: -1, tierRank: -1, createdAt: -1 }
       : { tierRank: -1, relevanceScore: -1, createdAt: -1 };
     let sortStage = defaultSort;
@@ -2238,7 +2249,7 @@ export const getPublicProperties = async (req, res) => {
       // instead of a dead end. Only computed on the empty path, so the normal
       // case pays nothing for it.
       const alternatives = total === 0
-        ? await buildZeroResultAlternatives(req.query)
+        ? await buildZeroResultAlternatives({ ...req.query, areas, bhkType, search })
         : [];
 
       return res.json({
@@ -2736,9 +2747,9 @@ export const getLocationSuggestions = async (req, res) => {
         places.push({ type: 'Locality', name: area, city, label: city ? `${area}, ${city}` : area, count: r.count });
       }
     });
-    // Detect if q has a BHK query (e.g. "2bhk", "2 bhk", "3bhk", "1bhk", etc.)
-    const bhkMatch = q.match(/(\d)\s*(?:\+)?\s*(?:bhk|rk)/i);
-    const bhkFilter = bhkMatch ? new RegExp(`${bhkMatch[1]}\\s*bhk`, 'i') : null;
+    // Detect a BHK in any spelling ("2bhk", "2 bhkk", "two bhk", "2 & 3 bhk").
+    const qBhk = extractBhkIntents(q).bhks;
+    const bhkFilter = qBhk.length ? bhkCombinedRegex(qBhk) : null;
 
     // Detect property types, e.g. "villa", "apartment", "flat", "plot", "house", "pg", "commercial"
     const typeMatch = q.match(/\b(villa|apartment|flat|builder\s*floor|plot|farm\s*house|pg|hostel|office|retail)\b/i);
@@ -2857,6 +2868,64 @@ export const getLocationSuggestions = async (req, res) => {
  *
  * @route GET /api/properties/listing-suggestions?q=g&tab=rent
  */
+/**
+ * Locality / city rows for the search sheet: places whose name matches the typed
+ * text and that have live listings under `clauses` (tab + BHK). Up to 3 cities
+ * and 5 localities, the user's own city first, then names starting with the text.
+ */
+const placeSuggestions = async (clauses, textRx, homeCity, lower) => {
+  const trimmed = (expr) => ({ $trim: { input: { $convert: { input: expr, to: 'string', onError: '', onNull: '' } } } });
+  const firstSet = (...paths) => paths.reduceRight((acc, p) => ({
+    $cond: [{ $gt: [{ $strLenCP: trimmed(`$${p}`) }, 0] }, trimmed(`$${p}`), acc]
+  }), '');
+  const rows = await Property.aggregate([
+    { $match: { $and: clauses } },
+    {
+      $project: {
+        city: firstSet('address.city', 'dynamicData.city'),
+        area: firstSet('address.area', 'address.locality', 'dynamicData.locality')
+      }
+    },
+    { $match: { $or: [{ city: textRx }, { area: textRx }] } },
+    {
+      $group: {
+        _id: { city: { $toLower: '$city' }, area: { $toLower: '$area' } },
+        city: { $first: '$city' },
+        area: { $first: '$area' },
+        count: { $sum: 1 }
+      }
+    },
+    { $limit: 500 }
+  ]);
+
+  const cities = new Map();
+  const localities = new Map();
+  rows.forEach((r) => {
+    const city = titleCaseCity(r.city);
+    const area = titleCaseCity(r.area);
+    if (city && textRx.test(city)) {
+      const k = city.toLowerCase();
+      const prev = cities.get(k);
+      cities.set(k, { kind: 'city', name: city, city, count: (prev?.count || 0) + r.count });
+    }
+    if (area && area.toLowerCase() !== city.toLowerCase() && textRx.test(area)) {
+      const k = `${area.toLowerCase()}|${city.toLowerCase()}`;
+      const prev = localities.get(k);
+      localities.set(k, { kind: 'locality', name: area, city, count: (prev?.count || 0) + r.count });
+    }
+  });
+
+  const order = (a, b) => {
+    const home = (p) => (homeCity && p.city.toLowerCase().includes(homeCity) ? 0 : 1);
+    const starts = (p) => (lower && p.name.toLowerCase().startsWith(lower) ? 0 : 1);
+    return home(a) - home(b) || starts(a) - starts(b) || b.count - a.count || a.name.localeCompare(b.name);
+  };
+  return [
+    ...[...cities.values()].sort(order).slice(0, 3),
+    ...[...localities.values()].sort(order).slice(0, 5)
+  ];
+};
+
 export const getListingSuggestions = async (req, res) => {
   try {
     const q = String(req.query.q || '').trim();
@@ -2866,50 +2935,113 @@ export const getListingSuggestions = async (req, res) => {
     const { tab, transactionType, propertyCategory } = req.query;
     const tabFilter = buildTabFilter(tab, transactionType, propertyCategory);
 
-    // Word-start match: "g" finds "Green Valley" and "Gachibowli", not "Begumpet".
-    const wordStart = new RegExp(`(^|[^a-z0-9])${escapeRegex(q)}`, 'i');
+    // "2bhkk sarthak" → configuration 2 BHK + name text "sarthak".
+    const { bhks: bhkIntents, rest } = extractBhkIntents(q);
+    const text = rest.replace(/^(in|at|near|for)\s+/i, '').replace(/\s+(in|at|near|for)$/i, '').trim();
+
     const fields = ['propertyName', 'propertyTitle', 'title', 'rentDetails.societyName', 'buyDetails.societyName',
       'address.area', 'address.locality', 'dynamicData.locality', 'address.city', 'dynamicData.city'];
+    // Word-start match: "g" finds "Green Valley" and "Gachibowli", not "Begumpet".
+    // Doubled letters / spacing are forgiven ("sarthak vila" finds "Sarthak Villa").
+    const loose = text ? looseSource(text) : '';
+    const wordStart = text ? new RegExp(`(^|[^a-z0-9])(?:${escapeRegex(text)}|${loose || escapeRegex(text)})`, 'i') : null;
 
-    const clauses = [{ status: 'approved', isLive: true }, { $or: fields.map((f) => ({ [f]: wordStart })) }];
-    if (Object.keys(tabFilter).length > 0) clauses.push(tabFilter);
+    const baseClauses = [{ status: 'approved', isLive: true }];
+    if (Object.keys(tabFilter).length > 0) baseClauses.push(tabFilter);
+    if (bhkIntents.length) baseClauses.push(buildBhkMatch(bhkIntents, [], { includeDescription: false }));
 
-    const rows = await Property.find({ $and: clauses })
-      .select('propertyName propertyTitle title slug propertyType transactionType rentDetails.societyName buyDetails.societyName rentDetails.type buyDetails.bhkType dynamicData.bhkType dynamicData.locality dynamicData.city address.area address.locality address.city createdAt')
+    const select = 'propertyName propertyTitle title slug propertyType transactionType rentDetails.societyName buyDetails.societyName rentDetails.type buyDetails.bhkType buyDetails.type dynamicData.bhkType dynamicData.bhk dynamicData.bedrooms dynamicData.villaTypes unitConfigurations.unitType unitConfigurations.villaType dynamicData.unitConfigurations.unitType dynamicData.villaConfigurations.villaType dynamicData.locality dynamicData.city address.area address.locality address.city createdAt';
+    const findRows = (textMatch) => Property.find({ $and: textMatch ? [...baseClauses, textMatch] : baseClauses })
+      .select(select)
       .sort({ createdAt: -1 })
       .limit(200)
       .lean();
 
-    const lower = q.toLowerCase();
+    let rows = await findRows(wordStart ? { $or: fields.map((f) => ({ [f]: wordStart })) } : null);
+
+    // Nothing for the text as typed → try the stored names it's probably a typo of.
+    let fuzzyRx = null;
+    if (!rows.length && text) {
+      const resolved = await resolveTerm(text);
+      if (resolved.fuzzy.length) {
+        fuzzyRx = new RegExp(resolved.fuzzy.map(escapeRegex).join('|'), 'i');
+        rows = await findRows({ $or: fields.map((f) => ({ [f]: fuzzyRx })) });
+      }
+    }
+
+    const lower = text.toLowerCase();
+    const bhkRx = bhkIntents.length ? bhkCombinedRegex(bhkIntents) : null;
     const suggestions = rows.map((p) => {
       const society = p.rentDetails?.societyName || p.buyDetails?.societyName || '';
       const type = displayPropertyType(p.propertyType);
-      const bhk = displayBhk(p.dynamicData?.bhkType || p.buyDetails?.bhkType || p.rentDetails?.type);
+      const configs = collectListingBhks(p);
+      const bhk = configs.length ? `${configs.map((c) => c.replace(/ BHK$/, '')).join(', ')} BHK` : displayBhk(p.dynamicData?.bhkType || p.buyDetails?.bhkType || p.rentDetails?.type);
       const name = String(p.propertyName || p.propertyTitle || p.title || society || [bhk, type].filter(Boolean).join(' ') || 'Property').trim();
       const area = titleCaseCity(p.address?.area || p.address?.locality || p.dynamicData?.locality || '');
       const city = titleCaseCity(p.address?.city || p.dynamicData?.city || '');
       const where = [area, city].filter((v, i, a) => v && a.findIndex((x) => x.toLowerCase() === v.toLowerCase()) === i).join(', ');
-      // A hit on the listing's own name beats one on its address.
+      // A hit on the listing's own name beats one on its address; a typo-corrected
+      // name ranks below a real one. With only a BHK typed, listings that state it
+      // in their name ("Sarthak Villa – 2 & 3 BHK") come first.
       const nm = name.toLowerCase();
-      const rank = nm.startsWith(lower) ? 0 : wordStart.test(name) ? 1 : wordStart.test(society) ? 2 : 3;
+      let rank;
+      if (text) {
+        rank = nm.startsWith(lower) ? 0
+          : wordStart.test(name) ? 1
+            : fuzzyRx && fuzzyRx.test(name) ? 2
+              : wordStart.test(society) ? 3 : 4;
+      } else {
+        rank = bhkRx && bhkRx.test(name) ? 0 : 1;
+      }
       // What the search page should look for to land on this listing: a stored field
       // the `areas` filter reads. Cut at the first comma, since `areas` is comma-separated.
       const stored = String(p.propertyName || p.propertyTitle || p.title || society || area || city).trim();
       const term = stored.split(',')[0].trim() || stored;
+      // 'name': the typed text names this listing (or its society), so the sheet
+      // offers it as a project that opens directly. 'place': it only matched on
+      // its address — the locality / city rows below already cover it.
+      const nameHit = rank <= 3 || !!(fuzzyRx && fuzzyRx.test(society));
       return {
         id: String(p._id),
+        slug: p.slug || '',
         name,
         term,
         where,
         type: [bhk && !name.includes(bhk) ? bhk : '', type].filter(Boolean).join(' '),
         city,
+        matchedOn: !text || nameHit ? 'name' : 'place',
         rank,
         home: homeCity && city.toLowerCase().includes(homeCity) ? 0 : 1
       };
     });
     suggestions.sort((a, b) => a.home - b.home || a.rank - b.rank);
 
-    res.json({ success: true, suggestions: suggestions.slice(0, limit).map(({ rank, home, ...s }) => s) });
+    // Localities and cities that match the text and have listings in this tab
+    // (and of the typed BHK), like a portal's "Vijay Nagar, Indore — Locality" rows.
+    const textRx = fuzzyRx || wordStart;
+    const places = textRx ? await placeSuggestions(baseClauses, textRx, homeCity, lower) : [];
+
+    // Nothing in this tab at all → say which other tabs do have it, so the user
+    // isn't left guessing that a Rent listing is hidden behind the Buy tab.
+    let otherTabs = [];
+    const currentTab = resolveTab(tab, transactionType, propertyCategory);
+    if (text && currentTab && !rows.length && !places.length) {
+      const regexes = [wordStart, fuzzyRx].filter(Boolean);
+      const textMatch = { $or: fields.flatMap((f) => regexes.map((rx) => ({ [f]: rx }))) };
+      const bhkClause = bhkIntents.length ? [buildBhkMatch(bhkIntents, [], { includeDescription: false })] : [];
+      const counts = await Promise.all(TAB_ORDER.filter((k) => k !== currentTab).map(async (k) => ({
+        tab: k,
+        count: await Property.countDocuments({ $and: [{ status: 'approved', isLive: true }, buildTabFilter(k), ...bhkClause, textMatch] }).limit(99)
+      })));
+      otherTabs = counts.filter((c) => c.count > 0).sort((a, b) => b.count - a.count);
+    }
+
+    res.json({
+      success: true,
+      suggestions: suggestions.slice(0, limit).map(({ rank, home, ...s }) => s),
+      places,
+      otherTabs
+    });
   } catch (e) {
     res.status(500).json({ success: false, message: e.message });
   }
@@ -3124,7 +3256,8 @@ export const getPropertyDetails = async (req, res) => {
       // If found in project, map embedded fields to builderProjectDetails for frontend compatibility
       if (property) {
         // We create a virtual builderProjectDetails object to satisfy the frontend expectation
-        const projectObj = property.toObject();
+        // flattenMaps so dynamicData (a Mongoose Map) survives JSON serialisation
+        const projectObj = property.toObject({ flattenMaps: true });
         projectObj.builderProjectDetails = {
           possessionStatus: projectObj.possessionStatus,
           possessionYear: projectObj.possessionYear,
@@ -3354,25 +3487,34 @@ export const getAdminPropertiesByLocation = async (req, res) => {
   try {
     const { city, state } = req.query;
 
+    // Handpicked is an admin decision for the whole site, so every user sees
+    // every handpicked listing. The selected city only decides ORDER (its
+    // listings come first) — filtering by it hid the section entirely for
+    // anyone whose city had no handpicked listings. A handpick with a
+    // duration stops showing once its endDate passes.
     const query = {
       status: 'approved',
       isLive: true,
-      'featuredDetails.isFeatured': true
+      'featuredDetails.isFeatured': true,
+      $or: [
+        { 'featuredDetails.endDate': null },
+        { 'featuredDetails.endDate': { $gt: new Date() } }
+      ]
     };
 
-    if (city && city.toLowerCase() !== 'all' && city.toLowerCase() !== 'any') {
-      const cityRegex = safeRegex(city.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&'));
-      query.$or = [
-        { 'address.city': cityRegex },
-        { 'address.district': cityRegex },
-        { 'address.area': cityRegex },
-        { 'address.fullAddress': cityRegex },
-        { 'address.state': cityRegex }
-      ];
-    }
-    if (state) {
-      query['address.state'] = { $regex: safeRegex(state) };
-    }
+    const norm = (v) => String(v || '').trim().toLowerCase();
+    const wantCity = ['all', 'any'].includes(norm(city)) ? '' : norm(city);
+    const wantState = norm(state);
+    const locationScore = (p) => {
+      const a = p.address || {};
+      let score = 0;
+      if (wantCity) {
+        const fields = [a.city, a.district, a.area, a.fullAddress].map(norm).filter(Boolean);
+        if (fields.some(f => f === wantCity || f.includes(wantCity) || wantCity.includes(f))) score += 2;
+      }
+      if (wantState && norm(a.state).includes(wantState)) score += 1;
+      return score;
+    };
 
     const [projectModelList, propertyModelList] = await Promise.all([
       Project.find(query).populate({ path: 'featuredDetails.planId', strictPopulate: false }).populate('userId', 'role').lean().catch(() => []),
@@ -3386,12 +3528,51 @@ export const getAdminPropertiesByLocation = async (req, res) => {
       }
     });
 
+    const CONFIG_ARRAY_KEYS = [
+      'unitConfigurations',
+      'villaConfigurations',
+      'plotConfigurations',
+      'commercialConfigurations',
+      'rentalConfigurations',
+      'floorPlans'
+    ];
+    const resolveConfigMinPrice = (p) => {
+      const candidates = [p?.priceRange?.min];
+      for (const src of [p?.dynamicData, p]) {
+        if (!src || typeof src !== 'object') continue;
+        for (const key of CONFIG_ARRAY_KEYS) {
+          if (!Array.isArray(src[key])) continue;
+          for (const row of src[key]) {
+            if (!row || typeof row !== 'object') continue;
+            candidates.push(row.price, row.startingPrice, row.expectedPrice, row.minPrice, row.totalPrice, row.monthlyRent, row.rent);
+          }
+        }
+      }
+      const nums = candidates
+        .map((v) => Number(typeof v === 'string' ? v.replace(/,/g, '') : v))
+        .filter((n) => Number.isFinite(n) && n > 0);
+      return nums.length ? Math.min(...nums) : null;
+    };
+
     const properties = combinedList.map(p => {
-      let minP = p.startingPrice || p.minPrice || p.buyDetails?.expectedPrice || p.rentDetails?.monthlyRent || p.dynamicData?.price || p.dynamicData?.expectedPrice || null;
+      let minP =
+        p.startingPrice ||
+        p.minPrice ||
+        p.priceRange?.min ||
+        p.buyDetails?.expectedPrice ||
+        p.rentDetails?.monthlyRent ||
+        p.dynamicData?.startingPrice ||
+        p.dynamicData?.minPrice ||
+        p.dynamicData?.price ||
+        p.dynamicData?.expectedPrice ||
+        null;
       if (!minP && Array.isArray(p.dynamicData?.towers)) {
         for (const t of p.dynamicData.towers) {
           if (t.minPrice) { minP = t.minPrice; break; }
         }
+      }
+      if (!minP) {
+        minP = resolveConfigMinPrice(p);
       }
       if (!minP && p.dynamicData?.bpd_currentPricePerSqft && p.dynamicData?.carpetArea) {
         const sqft = Number(p.dynamicData.carpetArea);
@@ -3411,6 +3592,9 @@ export const getAdminPropertiesByLocation = async (req, res) => {
         if (role === 'broker' || role === 'owner') return 2;
         return 1;
       };
+
+      const locDiff = locationScore(b) - locationScore(a);
+      if (locDiff !== 0) return locDiff;
 
       const planDiff = getPlanWeight(b) - getPlanWeight(a);
       if (planDiff !== 0) return planDiff;

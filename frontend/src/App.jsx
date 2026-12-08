@@ -30,6 +30,7 @@ import GlobalEnquiryModal from './components/ui/GlobalEnquiryModal';
 const Home = React.lazy(() => import('./pages/user/Home'));
 const UserPropertyDetailsPage = React.lazy(() => import('./pages/user/PropertyDetailsDispatcher'));
 const HandpickedDetailsPage = React.lazy(() => import('./pages/user/HandpickedDetailsPage'));
+const HandpickedGalleryPage = React.lazy(() => import('./pages/user/HandpickedGalleryPage'));
 const PropertyComparePage = React.lazy(() => import('./pages/user/PropertyComparePage'));
 const UserLogin = React.lazy(() => import('./pages/auth/UserLogin'));
 const UserSignup = React.lazy(() => import('./pages/auth/UserSignup'));
@@ -577,7 +578,9 @@ function App() {
                     <Route path="/property/:id/reviews" element={<ReviewsPage />} />
                     <Route path="/property/:id/offers" element={<OffersPage />} />
                     <Route path="/handpicked/:id" element={<HandpickedDetailsPage />} />
+                    <Route path="/handpicked/:id/gallery" element={<HandpickedGalleryPage />} />
                     <Route path="/project/:id" element={<HandpickedDetailsPage />} />
+                    <Route path="/project/:id/gallery" element={<HandpickedGalleryPage />} />
                     <Route path="/partner/:id" element={<PartnerProfilePage />} />
 
                     {/* User Property Listing (C2C) Routes (Public/Self-Authenticating) */}

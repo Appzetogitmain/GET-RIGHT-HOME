@@ -910,7 +910,7 @@ const Checkout = () => {
 
       await new Promise((resolve, reject) => {
         const rzp = new window.Razorpay({
-          key: orderResponse.razorpayKeyId || import.meta.env.VITE_RAZORPAY_KEY_ID,
+          key: orderResponse.razorpayKeyId,
           amount: orderResponse.order.amount,
           currency: orderResponse.order.currency || 'INR',
           order_id: orderResponse.order.id,
@@ -1191,8 +1191,8 @@ const Checkout = () => {
 
       toast.dismiss();
 
-      // Get Razorpay key
-      const razorpayKey = import.meta.env.VITE_RAZORPAY_KEY_ID;
+      // Public Key ID comes from the backend; never read it from VITE_* env.
+      const razorpayKey = orderResponse.razorpayKeyId;
       if (!razorpayKey) {
         toast.error('Razorpay key not configured');
         return;
@@ -1205,9 +1205,10 @@ const Checkout = () => {
 
       const options = {
         key: razorpayKey,
-        amount: orderResponse.data.amount * 100,
-        currency: orderResponse.data.currency || 'INR',
-        order_id: orderResponse.data.orderId,
+        // /payments/create-order returns { order: { id, amount (paise), currency } }
+        amount: orderResponse.order.amount,
+        currency: orderResponse.order.currency || 'INR',
+        order_id: orderResponse.order.id,
         name: 'GetRight Home',
         description: `Payment for ${bookingRequest.serviceName || 'service'}`,
         handler: async function (response) {
@@ -1283,7 +1284,8 @@ const Checkout = () => {
         return;
       }
 
-      const razorpayKey = import.meta.env.VITE_RAZORPAY_KEY_ID;
+      // Public Key ID comes from the backend; never read it from VITE_* env.
+      const razorpayKey = orderResponse.razorpayKeyId;
       if (!razorpayKey || !window.Razorpay) {
         toast.error('Payment gateway not ready');
         setCurrentStep('details');
@@ -1293,9 +1295,10 @@ const Checkout = () => {
 
       const options = {
         key: razorpayKey,
-        amount: orderResponse.data.amount * 100,
-        currency: orderResponse.data.currency || 'INR',
-        order_id: orderResponse.data.orderId,
+        // /payments/create-order returns { order: { id, amount (paise), currency } }
+        amount: orderResponse.order.amount,
+        currency: orderResponse.order.currency || 'INR',
+        order_id: orderResponse.order.id,
         name: 'GetRight Home',
         description: `Payment for ${booking.serviceName || 'Service'}`,
         handler: async function (response) {

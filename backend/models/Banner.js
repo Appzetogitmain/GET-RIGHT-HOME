@@ -11,6 +11,16 @@ const bannerSchema = new mongoose.Schema({
   imagePublicId: { 
     type: String 
   },
+  // Optional phone version of the banner (1200x720). Without it, phones show
+  // imageUrl, the desktop image (1920x360).
+  mobileImageUrl: {
+    type: String,
+    default: ''
+  },
+  mobileImagePublicId: {
+    type: String,
+    default: ''
+  },
   link: { 
     type: String,
     default: ''

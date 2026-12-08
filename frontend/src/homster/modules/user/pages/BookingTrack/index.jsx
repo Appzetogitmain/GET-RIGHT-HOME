@@ -74,46 +74,7 @@ const BookingTrack = () => {
   const handleOnlinePayment = async () => {
     if (paying) return;
 
-    // If a Razorpay order already exists for this booking, reuse it
-    const reuseStoredOrder = false; // a stored order may be the already-paid advance order
-    if (reuseStoredOrder && booking.razorpayOrderId) {
-      const options = {
-        key: import.meta.env.VITE_RAZORPAY_KEY_ID,
-        amount: Math.round((booking.finalAmount || 0) * 100),
-        currency: 'INR',
-        order_id: booking.razorpayOrderId,
-        name: 'Appzeto',
-        description: `Payment for ${booking.serviceName}`,
-        handler: async function (response) {
-          toast.loading('Verifying payment...');
-          const verifyResponse = await paymentService.verifyPayment({
-            razorpay_order_id: response.razorpay_order_id,
-            razorpay_payment_id: response.razorpay_payment_id,
-            razorpay_signature: response.razorpay_signature
-          });
-          toast.dismiss();
-          if (verifyResponse.success) {
-            toast.success('Payment successful!');
-            navigate(`/user/booking/${booking._id || booking.id}`);
-          } else {
-            toast.error('Payment verification failed');
-          }
-          setPaying(false);
-        },
-        modal: {
-          ondismiss: function () {
-            setPaying(false);
-          }
-        },
-        prefill: { name: 'User', contact: '' },
-        theme: { color: "#0F766E" }
-      };
-      setPaying(true);
-      const razorpay = new window.Razorpay(options);
-      razorpay.open();
-      return;
-    }
-
+    // Always create a fresh order: a stored one may be the already-paid advance order.
     try {
       setPaying(true);
       toast.loading('Creating payment order...');
@@ -127,10 +88,12 @@ const BookingTrack = () => {
       }
 
       const options = {
-        key: import.meta.env.VITE_RAZORPAY_KEY_ID,
-        amount: orderResponse.data.amount * 100,
-        currency: orderResponse.data.currency || 'INR',
-        order_id: orderResponse.data.orderId,
+        // Public Key ID comes from the backend; never read it from VITE_* env.
+        key: orderResponse.razorpayKeyId,
+        // /payments/create-order returns { order: { id, amount (paise), currency } }
+        amount: orderResponse.order.amount,
+        currency: orderResponse.order.currency || 'INR',
+        order_id: orderResponse.order.id,
         name: 'Appzeto',
         description: `Payment for ${booking.serviceName}`,
         handler: async function (response) {
@@ -138,7 +101,8 @@ const BookingTrack = () => {
           const verifyResponse = await paymentService.verifyPayment({
             razorpay_order_id: response.razorpay_order_id,
             razorpay_payment_id: response.razorpay_payment_id,
-            razorpay_signature: response.razorpay_signature
+            razorpay_signature: response.razorpay_signature,
+            bookingId: booking._id || booking.id
           });
           toast.dismiss();
 

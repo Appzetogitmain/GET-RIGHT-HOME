@@ -43,7 +43,8 @@ const FloatingSupportButton = () => {
     // rent/search browse feeds, matching where a "chat with an expert"
     // prompt is actually useful instead of just competing for attention on
     // every screen.
-    const isDetailPage = /^\/(property|hotel|handpicked|project|builder|broker)\//.test(location.pathname);
+    const isDetailPage = /^\/(property|hotel|handpicked|project|builder|broker)\//.test(location.pathname)
+        && !location.pathname.endsWith('/gallery');
 
     if (!isLoggedIn || !isDetailPage || location.pathname.startsWith('/support/chat')) return null;
 

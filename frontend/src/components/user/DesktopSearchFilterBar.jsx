@@ -248,6 +248,30 @@ const DesktopSearchFilterBar = ({ theme, selectedType, selectedCity }) => {
         navigate(url);
     };
 
+    // A locality / city picked from the suggestions: search that place with the
+    // filters chosen in this bar, plus any BHK typed with it ("2bhk vijay").
+    const handlePickPlace = (place) => {
+        const params = new URLSearchParams();
+        params.set('areas', place);
+        params.set('transactionType', transactionTypeForTab(activeTab));
+        if (propertyCategory === 'Commercial') params.set('propertyCategory', 'Commercial');
+        const typedBhks = (parseSearchQuery(searchText).bhk || '').split(',').filter(Boolean);
+        const allBhks = [...new Set([...bedrooms, ...typedBhks])];
+        if (allBhks.length) params.set('bhkType', allBhks.join(','));
+        if (minPrice) params.set('minPrice', minPrice);
+        if (maxPrice) params.set('maxPrice', maxPrice);
+        if (constructionStatus.length) params.set('availability', constructionStatus.join(','));
+        if (postedBy.length) params.set('postedBy', postedBy.join(','));
+
+        setOpenFilter(null);
+        setSuggestionsOpen(false);
+        setSearchText(place);
+        const url = `/search?${params.toString()}`;
+        const tabLabel = TABS.find(t => t.key === activeTab)?.label || 'Search';
+        addRecentSearch({ label: `${tabLabel} in ${place}`, url });
+        navigate(url);
+    };
+
     const budgetLabel = (minPrice || maxPrice)
         ? `${minPrice ? formatINR(minPrice) : 'No Min'} - ${maxPrice ? formatINR(maxPrice) : 'No Max'}`
         : 'Budget';
@@ -337,6 +361,7 @@ const DesktopSearchFilterBar = ({ theme, selectedType, selectedCity }) => {
                         tab={activeTab}
                         transactionType={transactionTypeForTab(activeTab)}
                         propertyCategory={propertyCategory}
+                        onPickPlace={handlePickPlace}
                         onSelect={(item) => {
                             setSuggestionsOpen(false);
                             setSearchText(item.label);

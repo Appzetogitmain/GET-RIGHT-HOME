@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { getPreferredCity } from '../../utils/locationPreference';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
-import { X, Search, Crosshair, Plus, Loader2, Building2, Clock, ChevronDown, Check } from 'lucide-react';
+import { X, Search, Crosshair, Plus, Loader2, Building2, Clock, ChevronDown, Check, MapPin, ChevronRight } from 'lucide-react';
 import { api } from '../../services/apiService';
 import { addRecentSearch, getRecentSearches, removeRecentSearch, clearRecentSearches } from '../../utils/recentActivity';
 import { parseSearchText } from '../../utils/parseSearchText';
@@ -96,7 +96,9 @@ const MobileSearchOverlay = ({ open, onClose, initialParams = '' }) => {
   const [tab, setTab] = useState('buy');
   const [places, setPlaces] = useState([]);              // chips
   const [text, setText] = useState('');
-  const [suggestions, setSuggestions] = useState([]);
+  const [suggestions, setSuggestions] = useState([]);   // listings
+  const [sugPlaces, setSugPlaces] = useState([]);       // localities / cities
+  const [otherTabs, setOtherTabs] = useState([]);       // [{ tab, count }] when this tab has nothing
   const [sugLoading, setSugLoading] = useState(false);
   const [types, setTypes] = useState([]);
   const [bhks, setBhks] = useState([]);
@@ -136,23 +138,26 @@ const MobileSearchOverlay = ({ open, onClose, initialParams = '' }) => {
     const mi = Math.max(0, st.findIndex((v) => v !== null && v >= minP));
     const ma = maxP ? st.findIndex((v) => v !== null && v >= maxP) : -1;
     setRange([minP ? mi : 0, ma >= 0 ? ma : null]);
-    setText(''); setSuggestions([]); setPanel('');
+    setText(''); setSuggestions([]); setSugPlaces([]); setOtherTabs([]); setPanel('');
   }, [open, initialParams]);
 
-  // Suggestions while typing: uploaded listings only (approved + live, in the current
-  // tab). No city / locality rows and no outside places API.
+  // Suggestions while typing, from uploaded listings only (approved + live, in the
+  // current tab): projects that open directly, plus localities / cities that have
+  // listings. If this tab has nothing, which other tabs do.
   useEffect(() => {
     const q = text.trim();
-    if (!open || q.length < 1) { setSuggestions([]); setSugLoading(false); return undefined; }
+    if (!open || q.length < 1) { setSuggestions([]); setSugPlaces([]); setOtherTabs([]); setSugLoading(false); return undefined; }
     setSugLoading(true);
     let live = true;
     const timer = setTimeout(async () => {
       const preferredCity = getPreferredCity();
-      const list = await api.get('/properties/listing-suggestions', { params: { q, limit: 12, city: preferredCity || undefined, ...tabQuery(tab) } })
-        .then((res) => res.data?.suggestions || [])
-        .catch(() => []);
+      const data = await api.get('/properties/listing-suggestions', { params: { q, limit: 12, city: preferredCity || undefined, ...tabQuery(tab) } })
+        .then((res) => res.data || {})
+        .catch(() => ({}));
       if (!live) return;
-      setSuggestions(list);
+      setSuggestions(data.suggestions || []);
+      setSugPlaces(data.places || []);
+      setOtherTabs(data.otherTabs || []);
       setSugLoading(false);
     }, 250);
     return () => { live = false; clearTimeout(timer); };
@@ -194,7 +199,7 @@ const MobileSearchOverlay = ({ open, onClose, initialParams = '' }) => {
     if (!n) return;
     if (typed) freeTyped.current.add(n.toLowerCase());
     setPlaces((p) => (p.some((x) => x.toLowerCase() === n.toLowerCase()) ? p : [...p, n]));
-    setText(''); setSuggestions([]);
+    setText(''); setSuggestions([]); setSugPlaces([]); setOtherTabs([]);
     inputRef.current?.focus();
   };
 
@@ -221,16 +226,20 @@ const MobileSearchOverlay = ({ open, onClose, initialParams = '' }) => {
   const countFor = { types: types.length, bhk: bhks.length, status: status.length, posted: postedBy.length };
   const filterCount = types.length + bhks.length + status.length + postedBy.length + (budgetOn ? 1 : 0);
 
-  const buildSearchData = () => {
+  // `picked`: a locality / city tapped in the suggestions. It replaces the typed
+  // text (which was only the query that found it), but a BHK typed alongside it
+  // ("2bhk vijay" → Vijay Nagar) is kept as a filter.
+  const buildSearchData = (picked) => {
     const tabObj = TABS.find((t) => t.key === tab) || TABS[0];
     const base = { ...tabObj.params };
-    const typed = text.trim();
-    const rawPlaces = typed && !places.some((p) => p.toLowerCase() === typed.toLowerCase()) ? [...places, typed] : places;
+    const typed = picked ? '' : text.trim();
+    let rawPlaces = typed && !places.some((p) => p.toLowerCase() === typed.toLowerCase()) ? [...places, typed] : places;
+    if (picked && !rawPlaces.some((p) => p.toLowerCase() === picked.toLowerCase())) rawPlaces = [...rawPlaces, picked];
     const isFreeText = (p) => p === typed || freeTyped.current.has(p.toLowerCase());
 
     // "2 bhk", "rent", "farmhouse" typed by hand are filters, not locations.
     const allPlaces = [];
-    const parsedBhks = [];
+    const parsedBhks = picked && showBhk ? [...parseSearchText(text).bhks] : [];
     const parsedTypes = [];
     rawPlaces.forEach((p) => {
       const parsed = isFreeText(p) ? parseSearchText(p) : { places: [p], bhks: [], subTypes: [] };
@@ -253,7 +262,10 @@ const MobileSearchOverlay = ({ open, onClose, initialParams = '' }) => {
     if (min) params.set('minPrice', String(min));
     if (max) params.set('maxPrice', String(max));
 
-    const label = `${tabObj.label}${allPlaces.length ? ` in ${allPlaces.join(', ')}` : ' Properties'}`;
+    const bhkText = allBhks.map((b) => b.replace(/BHK/i, ' BHK')).join(', ');
+    const label = allPlaces.length
+      ? `${tabObj.label} in ${allPlaces.join(', ')}`
+      : (bhkText ? `${bhkText} Properties` : `${tabObj.label} Properties`);
 
     const subParts = [];
     if (allBhks.length) subParts.push(allBhks.map((b) => b.replace(/BHK/i, ' BHK')).join(', '));
@@ -291,13 +303,33 @@ const MobileSearchOverlay = ({ open, onClose, initialParams = '' }) => {
     };
   };
 
-  const search = () => {
-    const data = buildSearchData();
+  // Called with a place name from a locality / city row, or with the click event
+  // from the Search button.
+  const search = (picked) => {
+    const data = buildSearchData(typeof picked === 'string' ? picked : undefined);
     addRecentSearch(data);
     poppedRef.current = true;
     onClose?.();
     navigate(data.url, { replace: true });
   };
+
+  // A project / listing picked from the suggestions opens its own page — no
+  // chip-then-Search detour. Saved to recents so it's one tap next time too.
+  const openProperty = (s) => {
+    const url = `/property/${s.slug || s.id}`;
+    addRecentSearch({
+      id: `property-${s.id}`,
+      tab,
+      label: s.name,
+      subLabel: [s.type, s.where].filter(Boolean).join(' • '),
+      url
+    });
+    poppedRef.current = true;
+    onClose?.();
+    navigate(url, { replace: true });
+  };
+
+  const switchTab = (key) => { setTab(key); setTypes([]); setBhks([]); setStatus([]); setRange([0, null]); };
 
   const openRecent = (r) => {
     addRecentSearch(r);
@@ -345,7 +377,7 @@ const MobileSearchOverlay = ({ open, onClose, initialParams = '' }) => {
             <button
               key={t.key}
               type="button"
-              onClick={() => { setTab(t.key); setTypes([]); setBhks([]); setStatus([]); setRange([0, null]); }}
+              onClick={() => switchTab(t.key)}
               className={`relative shrink-0 px-4 py-3 text-[14px] font-semibold ${tab === t.key ? 'text-white' : 'text-white/70'}`}
             >
               {t.label}
@@ -415,31 +447,101 @@ const MobileSearchOverlay = ({ open, onClose, initialParams = '' }) => {
                   </li>
                 );
               })()}
-              {sugLoading && suggestions.length === 0 && (
-                <li className="flex items-center gap-2 px-4 py-3 text-[13px] text-gray-400"><Loader2 size={14} className="animate-spin" /> Searching…</li>
-              )}
-              {!sugLoading && suggestions.length === 0 && !parseSearchText(text).bhks.length && !parseSearchText(text).subTypes.length && (
-                <li className="px-4 py-3 text-[13px] text-gray-500 text-center">
-                  No {(TABS.find((x) => x.key === tab) || TABS[0]).label} listings found for "{text.trim()}"
-                </li>
-              )}
+              {(() => {
+                const projects = suggestions.filter((s) => s.matchedOn !== 'place');
+                const tabLabel = (key) => (TABS.find((x) => x.key === key) || TABS[0]).label;
+                const parsedTyped = parseSearchText(text);
+                const nothing = projects.length === 0 && sugPlaces.length === 0;
+                const header = (label) => (
+                  <li className="bg-gray-50 px-4 pb-1 pt-2.5 text-[11px] font-semibold text-gray-500">{label}</li>
+                );
+                return (
+                  <>
+                    {sugLoading && nothing && (
+                      <li className="flex items-center gap-2 px-4 py-3 text-[13px] text-gray-400"><Loader2 size={14} className="animate-spin" /> Searching…</li>
+                    )}
 
-              {suggestions.map((s) => (
-                <li key={s.id} className="border-b border-gray-50 last:border-0">
-                  <button
-                    type="button"
-                    // Picking a listing adds it as a search chip; Search then opens the results list.
-                    onClick={() => addPlace(s.term || s.name)}
-                    className="flex w-full items-center gap-3 px-4 py-3 text-left active:bg-gray-50"
-                  >
-                    <Building2 size={15} className="shrink-0 text-gray-400" />
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-[13px] font-semibold text-gray-800">{s.name}</span>
-                      <span className="block truncate text-[11px] text-gray-400">{[s.type, s.where].filter(Boolean).join(' • ')}</span>
-                    </span>
-                  </button>
-                </li>
-              ))}
+                    {!sugLoading && nothing && !parsedTyped.bhks.length && !parsedTyped.subTypes.length && (
+                      <li className="px-4 py-3 text-center text-[13px] text-gray-500">
+                        No {tabLabel(tab)} listings found for "{text.trim()}"
+                      </li>
+                    )}
+
+                    {/* Same text has listings under another tab: one tap to switch. */}
+                    {!sugLoading && nothing && otherTabs.map((o) => (
+                      <li key={o.tab} className="border-b border-gray-50">
+                        <button
+                          type="button"
+                          onClick={() => switchTab(o.tab)}
+                          className="flex w-full items-center gap-3 px-4 py-3 text-left active:bg-gray-50"
+                        >
+                          <Search size={15} className="shrink-0" style={{ color: BRAND }} />
+                          <span className="min-w-0 flex-1 text-[13px] font-semibold text-gray-800">
+                            Found {o.count}{o.count >= 99 ? '+' : ''} in {tabLabel(o.tab)}
+                          </span>
+                          <ChevronRight size={15} className="shrink-0 text-gray-400" />
+                        </button>
+                      </li>
+                    ))}
+
+                    {/* Projects / listings named like the text: open the property directly. */}
+                    {projects.length > 0 && header('Projects & Properties')}
+                    {projects.map((s) => (
+                      <li key={s.id} className="border-b border-gray-50 last:border-0">
+                        <button
+                          type="button"
+                          onClick={() => openProperty(s)}
+                          className="flex w-full items-center gap-3 px-4 py-3 text-left active:bg-gray-50"
+                        >
+                          <Building2 size={15} className="shrink-0 text-gray-400" />
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate text-[13px] font-semibold text-gray-800">{s.name}</span>
+                            <span className="block truncate text-[11px] text-gray-400">{[s.type, s.where].filter(Boolean).join(' • ')}</span>
+                          </span>
+                          <ChevronRight size={15} className="shrink-0 text-gray-300" />
+                        </button>
+                      </li>
+                    ))}
+
+                    {/* Localities / cities: open the results list for that place, with
+                        the filters already chosen in the sheet (and any typed BHK). */}
+                    {sugPlaces.length > 0 && header('Localities & Cities')}
+                    {sugPlaces.map((pl) => (
+                      <li key={`${pl.kind}-${pl.name}-${pl.city}`} className="flex items-center border-b border-gray-50 pr-4 last:border-0">
+                        <button
+                          type="button"
+                          onClick={() => search(pl.name)}
+                          className="flex min-w-0 flex-1 items-center gap-3 py-3 pl-4 pr-2 text-left active:bg-gray-50"
+                        >
+                          <MapPin size={15} className="shrink-0 text-gray-400" />
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate text-[13px] font-semibold text-gray-800">
+                              {pl.kind === 'locality' && pl.city ? `${pl.name}, ${pl.city}` : pl.name}
+                            </span>
+                            <span className="block truncate text-[11px] text-gray-400">
+                              {pl.kind === 'city' ? 'City' : 'Locality'} • {pl.count} {pl.count === 1 ? 'property' : 'properties'}
+                            </span>
+                          </span>
+                        </button>
+                        {/* "+" keeps the sheet open to combine several places / add filters first. */}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            // "2bhk vijay" → add Vijay Nagar: keep the typed 2 BHK as a filter.
+                            const typedBhks = showBhk ? parseSearchText(text).bhks : [];
+                            if (typedBhks.length) setBhks((prev) => [...new Set([...prev, ...typedBhks])]);
+                            addPlace(pl.name);
+                          }}
+                          aria-label={`Add ${pl.name} to search`}
+                          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-gray-200 text-gray-500 active:scale-95"
+                        >
+                          <Plus size={14} />
+                        </button>
+                      </li>
+                    ))}
+                  </>
+                );
+              })()}
             </ul>
           )}
 

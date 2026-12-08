@@ -7,6 +7,8 @@ import {
     IndianRupee, ArrowRight, Loader2, ChevronLeft, ChevronRight
 } from 'lucide-react';
 import { propertyService } from '../../services/propertyService';
+import { isVideoMediaUrl } from '../../utils/handpickedGallery';
+import { getConfigStats } from '../../utils/propertyConfigStats';
 import toast from 'react-hot-toast';
 
 const PROPERTY_TYPE_ICONS = {
@@ -35,12 +37,18 @@ const AdminPropertyCard = ({ property, index, theme }) => {
         return null;
     };
 
+    const configMinPrice = getConfigStats(property).price?.min || null;
+
     const rawPrice = property.startingPrice
+        || property.priceRange?.min
         || getTowerMinPrice()
+        || configMinPrice
         || property.rentDetails?.monthlyRent
         || property.pgDetails?.monthlyRent
         || property.buyDetails?.expectedPrice
         || property.plotDetails?.expectedPrice
+        || property.dynamicData?.startingPrice
+        || property.dynamicData?.minPrice
         || property.dynamicData?.expectedPrice
         || property.dynamicData?.monthlyRent
         || property.dynamicData?.expectedRent
@@ -120,23 +128,41 @@ const AdminPropertyCard = ({ property, index, theme }) => {
                 onClick={handleCardClick} 
                 className="block group cursor-pointer relative"
             >
-                <div className="relative rounded-3xl overflow-hidden bg-white border border-gray-100 shadow-md hover:shadow-xl hover:shadow-gray-200/50 transition-all duration-300 hover:-translate-y-1 h-[340px] w-full flex flex-col">
-                    {/* Full Card Background Image */}
-                    <div className="absolute inset-0 w-full h-full overflow-hidden bg-gray-50">
+                <div className="relative rounded-3xl overflow-hidden bg-white border border-gray-100 shadow-md hover:shadow-xl hover:shadow-gray-200/50 transition-all duration-300 hover:-translate-y-1 w-full flex flex-col">
+                    {/* Top Image Container — fits the full image without cropping */}
+                    <div className="relative w-full h-[205px] md:h-[225px] overflow-hidden bg-slate-100 flex items-center justify-center shrink-0">
                         {(() => {
                             const dynImages = property.dynamicData?.photos || property.dynamicData?.images || property.dynamicData?.propertyImages || [];
-                            const extractedImage = property.coverImage || property.images?.[0] || property.propertyImages?.[0] || dynImages[0] || null;
+                            const candidates = [
+                                property.coverImage,
+                                ...(Array.isArray(property.images) ? property.images : []),
+                                ...(Array.isArray(property.propertyImages) ? property.propertyImages : []),
+                                ...(Array.isArray(dynImages) ? dynImages : []),
+                            ];
+                            const extractedImage = candidates.find(
+                                (u) => typeof u === 'string' && u.trim() && !isVideoMediaUrl(u)
+                            ) || null;
                             if (extractedImage) {
                                 return (
-                                    <img loading="lazy" decoding="async"
-                                        src={extractedImage}
-                                        alt={property.propertyName}
-                                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700"
-                                        onError={(e) => {
-                                            e.target.onerror = null;
-                                            e.target.src = '/src/assets/grh-logo.png';
-                                        }}
-                                    />
+                                    <>
+                                        <img
+                                            loading="lazy"
+                                            decoding="async"
+                                            src={extractedImage}
+                                            alt=""
+                                            aria-hidden="true"
+                                            className="absolute inset-0 w-full h-full object-cover blur-xl scale-110 opacity-45 pointer-events-none"
+                                        />
+                                        <img loading="lazy" decoding="async"
+                                            src={extractedImage}
+                                            alt={property.propertyName}
+                                            className="relative z-1 w-full h-full object-contain group-hover:scale-[1.03] transition-transform duration-500"
+                                            onError={(e) => {
+                                                e.target.onerror = null;
+                                                e.target.src = '/src/assets/grh-logo.png';
+                                            }}
+                                        />
+                                    </>
                                 );
                             } else {
                                 return (
@@ -146,39 +172,39 @@ const AdminPropertyCard = ({ property, index, theme }) => {
                                 );
                             }
                         })()}
-                        <div className="absolute inset-0 bg-gradient-to-t from-black/50 via-black/10 to-transparent pointer-events-none" />
-                    </div>
+                        <div className="absolute inset-0 bg-gradient-to-t from-black/20 via-transparent to-black/15 pointer-events-none z-2" />
 
-                    {/* Featured Badge (Top Left) */}
-                    {property.featuredDetails?.isFeatured && (
-                        <div className="absolute top-4 left-4 z-10">
-                            <span className="bg-amber-500/95 backdrop-blur-md text-white px-2.5 py-0.5 rounded-full text-[9px] md:text-[10px] font-bold uppercase tracking-wider shadow-md">
-                                Featured
-                            </span>
-                        </div>
-                    )}
+                        {/* Featured Badge (Top Left) */}
+                        {property.featuredDetails?.isFeatured && (
+                            <div className="absolute top-3.5 left-3.5 z-10">
+                                <span className="bg-amber-500/95 backdrop-blur-md text-white px-2.5 py-0.5 rounded-full text-[9px] md:text-[10px] font-bold uppercase tracking-wider shadow-md">
+                                    Featured
+                                </span>
+                            </div>
+                        )}
 
-                    {/* Heart Button (Top Right) */}
-                    <div className="absolute top-4 right-4 z-10">
-                        <button
-                            onClick={handleToggleSave}
-                            className="w-8 h-8 rounded-full bg-white/85 backdrop-blur-sm flex items-center justify-center text-gray-600 hover:text-red-500 transition-colors shadow-sm active:scale-95"
-                        >
-                            <svg
-                                xmlns="http://www.w3.org/2000/svg"
-                                fill={isSaved ? "currentColor" : "none"}
-                                viewBox="0 0 24 24"
-                                strokeWidth={2}
-                                stroke="currentColor"
-                                className={`w-4 h-4 ${isSaved ? 'text-red-500' : 'text-gray-600'}`}
+                        {/* Heart Button (Top Right) */}
+                        <div className="absolute top-3.5 right-3.5 z-10">
+                            <button
+                                onClick={handleToggleSave}
+                                className="w-8 h-8 rounded-full bg-white/85 backdrop-blur-sm flex items-center justify-center text-gray-600 hover:text-red-500 transition-colors shadow-sm active:scale-95"
                             >
-                                <path strokeLinecap="round" strokeLinejoin="round" d="M21 8.25c0-2.485-2.099-4.5-4.688-4.5-1.935 0-3.597 1.126-4.312 2.733-.715-1.607-2.377-2.733-4.313-2.733C5.1 3.75 3 5.765 3 8.25c0 7.22 9 12 9 12s9-4.78 9-12z" />
-                            </svg>
-                        </button>
+                                <svg
+                                    xmlns="http://www.w3.org/2000/svg"
+                                    fill={isSaved ? "currentColor" : "none"}
+                                    viewBox="0 0 24 24"
+                                    strokeWidth={2}
+                                    stroke="currentColor"
+                                    className={`w-4 h-4 ${isSaved ? 'text-red-500' : 'text-gray-600'}`}
+                                >
+                                    <path strokeLinecap="round" strokeLinejoin="round" d="M21 8.25c0-2.485-2.099-4.5-4.688-4.5-1.935 0-3.597 1.126-4.312 2.733-.715-1.607-2.377-2.733-4.313-2.733C5.1 3.75 3 5.765 3 8.25c0 7.22 9 12 9 12s9-4.78 9-12z" />
+                                </svg>
+                            </button>
+                        </div>
                     </div>
 
-                    {/* White Floating Content Box */}
-                    <div className="absolute bottom-3 left-3 right-3 bg-white/95 backdrop-blur-md rounded-2xl p-4 pt-7 shadow-lg flex flex-col items-center border border-gray-100/50">
+                    {/* Bottom White Info Box */}
+                    <div className="relative bg-white px-4 pt-9 pb-4 flex flex-col items-center border-t border-gray-100/80">
                         {/* Circular Brand Logo Badge */}
                         <div className="absolute -top-7 left-1/2 -translate-x-1/2 w-14 h-14 rounded-full bg-white border-2 border-gray-100 shadow-md flex items-center justify-center p-1.5 overflow-hidden z-20">
                             <img loading="lazy" decoding="async"
@@ -303,7 +329,12 @@ const AdminPropertiesSection = ({ searchCity, transactionType, title, subtitle, 
     // and only then starting the properties request. That sequential chain
     // was doubling the section's load time for no reason.
     useEffect(() => {
-        if (!adminPropertiesCache.cities) {
+        // The searchCity effect above already loads the user's city. Only
+        // fall back to the default market when no city was passed in —
+        // firing a second, competing request here used to let whichever
+        // response landed last win, so the section could stay empty on the
+        // first visit and only appear after a refresh.
+        if (!searchCity) {
             selectCity('Bengaluru');
         }
 
@@ -328,8 +359,9 @@ const AdminPropertiesSection = ({ searchCity, transactionType, title, subtitle, 
                 if (cities.length > 0) {
                     const bengCity = cities.find(c => c.city.toLowerCase() === 'bengaluru');
                     const targetCity = bengCity ? bengCity.city : cities[0].city;
-                    // Only fetch again if the optimistic Bengaluru guess above was wrong
-                    if (targetCity !== 'Bengaluru') {
+                    // Only fetch again if the optimistic Bengaluru guess above was
+                    // wrong — and never override a city the user actually picked.
+                    if (!searchCity && targetCity !== 'Bengaluru') {
                         selectCity(targetCity);
                     }
                 }
@@ -380,26 +412,38 @@ const AdminPropertiesSection = ({ searchCity, transactionType, title, subtitle, 
     };
 
     // Step 3: Fetch properties for selected city
+    // Only the most recent selectCity call may update state, so a slow,
+    // stale response can't overwrite the list for the current city.
+    const requestIdRef = useRef(0);
+
     const selectCity = async (city) => {
+        const requestId = ++requestIdRef.current;
         setSelectedCity(city);
         adminPropertiesCache.selectedCity = city;
 
-        if (adminPropertiesCache.propertiesByCity[city]) {
-            setProperties(adminPropertiesCache.propertiesByCity[city]);
+        // Show cached results instantly, but always revalidate: the cache
+        // lives for the whole SPA session, so without this a list cached
+        // before the admin attached handpicked projects (often empty) would
+        // keep hiding the section until a full page refresh.
+        const cached = adminPropertiesCache.propertiesByCity[city];
+        if (cached) {
+            setProperties(cached);
             setLoading(false);
-            return;
+        } else {
+            setLoading(true);
         }
-        
-        setLoading(true);
+
         try {
             const res = await propertyService.getAdminPropertiesByLocation({ city });
+            if (requestId !== requestIdRef.current) return;
             const props = res?.properties || [];
             adminPropertiesCache.propertiesByCity[city] = props;
             setProperties(props);
         } catch {
-            setProperties([]);
+            if (requestId !== requestIdRef.current) return;
+            if (!cached) setProperties([]);
         } finally {
-            setLoading(false);
+            if (requestId === requestIdRef.current) setLoading(false);
         }
     };
 
@@ -430,16 +474,17 @@ const AdminPropertiesSection = ({ searchCity, transactionType, title, subtitle, 
             } else {
                 // City not in the featured-cities list yet — fetch its
                 // listings directly rather than refusing to show them.
+                const requestId = ++requestIdRef.current;
                 setSelectedCity(detectedCity);
                 toast.success(`Location set to ${detectedCity}!`);
                 setLoading(true);
                 try {
                     const res = await propertyService.getAdminPropertiesByLocation({ city: detectedCity });
-                    setProperties(res?.properties || []);
+                    if (requestId === requestIdRef.current) setProperties(res?.properties || []);
                 } catch {
-                    setProperties([]);
+                    if (requestId === requestIdRef.current) setProperties([]);
                 } finally {
-                    setLoading(false);
+                    if (requestId === requestIdRef.current) setLoading(false);
                 }
             }
         } catch {
@@ -499,7 +544,7 @@ const AdminPropertiesSection = ({ searchCity, transactionType, title, subtitle, 
     if (displayProperties.length === 0) return null;
 
     const defaultTitle = "Handpicked Projects";
-    const defaultSubtitle = `Featured projects in ${selectedCity || 'your city'}`;
+    const defaultSubtitle = 'Handpicked by our team for you';
 
     const themeMap = {
         emerald: { bg: 'bg-emerald-500', text: 'text-emerald-600', hoverText: 'hover:text-emerald-700' },

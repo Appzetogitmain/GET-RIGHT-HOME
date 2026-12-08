@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import { goBackOrHome } from '../../utils/navigation';
 import { addRecentlyViewed } from '../../utils/recentActivity';
 import {
@@ -24,6 +24,7 @@ import { useAuth } from '../../context/AuthContext';
 import SupportSection from '../../components/user/SupportSection';
 import { downloadBrochurePDF } from '../../utils/brochurePdfGenerator';
 import { useLeadCapture } from '../../hooks/useLeadCapture';
+import { getImageTagLabel, NO_IMAGE_PLACEHOLDER } from '../../utils/handpickedGallery';
 
 const getAmenityIcon = (name) => {
   if (!name || typeof name !== 'string') return <Sparkles className="w-4 h-4 text-slate-500" />;
@@ -46,8 +47,6 @@ const getAmenityIcon = (name) => {
   if (str.includes('hall') || str.includes('multipurpose')) return <Home className="w-4 h-4 text-slate-700" />;
   return <Sparkles className="w-4 h-4 text-slate-500" />;
 };
-
-const NO_IMAGE_PLACEHOLDER = "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='800' height='600' viewBox='0 0 800 600'><rect width='100%' height='100%' fill='%23F1F5F9'/><text x='50%' y='50%' font-family='sans-serif' font-size='24' font-weight='bold' fill='%2394A3B8' dominant-baseline='middle' text-anchor='middle'>No Image Available</text></svg>";
 
 // Builder projects keep their per-unit prices/areas in configuration repeaters
 // (Apartment → unitConfigurations, Villa → villaConfigurations, Plot → plotConfigurations,
@@ -90,8 +89,20 @@ const getConfigAreaRange = (item) => {
 const HandpickedDetailsPage = () => {
   const { id } = useParams();
   const navigate = useNavigate();
+  const location = useLocation();
   const { user } = useAuth();
   const { captureLeadAndExecute } = useLeadCapture();
+
+  const handleOpenGallery = (index = 0) => {
+    if (!property && !id) return;
+    const basePath = location.pathname.startsWith('/project/') ? '/project' : '/handpicked';
+    navigate(`${basePath}/${id}/gallery`, {
+      state: {
+        property,
+        initialIndex: index,
+      },
+    });
+  };
 
   // Core State
   const [property, setProperty] = useState(null);
@@ -984,7 +995,8 @@ const HandpickedDetailsPage = () => {
         <img
           src={pImages[currentImgIndex]}
           alt={property?.propertyName || "Project"}
-          className="w-full h-full object-cover transition-opacity duration-500"
+          onClick={() => handleOpenGallery(currentImgIndex)}
+          className="w-full h-full object-cover transition-opacity duration-500 cursor-pointer"
         />
 
         {/* Top Header bar with Search */}
@@ -1028,34 +1040,35 @@ const HandpickedDetailsPage = () => {
           </button>
         </div>
 
-        <div className="absolute bottom-28 md:bottom-32 left-1/2 -translate-x-1/2 flex items-center justify-center space-x-1.5 z-20 bg-black/30 backdrop-blur-sm px-3 py-1 rounded-full">
+        <button
+          type="button"
+          onClick={() => handleOpenGallery(currentImgIndex)}
+          className="absolute bottom-28 md:bottom-32 left-1/2 -translate-x-1/2 flex items-center justify-center space-x-1.5 z-20 bg-black/30 hover:bg-black/50 backdrop-blur-sm px-3 py-1 rounded-full cursor-pointer transition-colors"
+          aria-label="Open full photo gallery"
+        >
           {pImages.slice(0, 4).map((_, idx) => (
             <div key={idx} className={`h-1.5 rounded-full ${idx === (currentImgIndex % 4) ? 'w-1.5 bg-white' : 'w-1.5 bg-white/50'}`} />
           ))}
           <span className="text-white text-[10px] font-semibold ml-2">{currentImgIndex + 1}/{pImages.length}</span>
-        </div>
+        </button>
 
         {/* Thumbnail Tagged Preview Row (Matches Image 3) */}
         {(pImages.length > 0 || rawVideoUrl) && (
           <div ref={thumbnailContainerRef} className="absolute bottom-10 left-0 right-0 px-4 flex gap-2.5 overflow-x-auto hide-scrollbar z-20 scroll-smooth">
             {pImages.map((imgUrl, idx) => {
-              const tagsObj = property?.propertyImages_tags || property?.dynamicData?.propertyImages_tags || property?.imageTags || {};
-              let tagLabel = tagsObj[idx] || tagsObj[String(idx)];
-              if (!tagLabel) {
-                if (idx === 0) tagLabel = "Elevation";
-                else if (idx === 1) tagLabel = "Hall";
-                else if (idx === 2) tagLabel = "Kitchen";
-                else if (idx === 3) tagLabel = "Bedroom";
-                else if (idx === 4) tagLabel = "Balcony";
-                else if (idx === 5) tagLabel = "Bathroom";
-                else tagLabel = `Photo ${idx + 1}`;
-              }
+              const tagLabel = getImageTagLabel(property, idx);
               const isSelected = currentImgIndex === idx;
 
               return (
                 <div
                   key={idx}
-                  onClick={() => setCurrentImgIndex(idx)}
+                  onClick={() => {
+                    if (isSelected) {
+                      handleOpenGallery(idx);
+                    } else {
+                      setCurrentImgIndex(idx);
+                    }
+                  }}
                   className={`relative shrink-0 w-24 h-16 rounded-xl overflow-hidden cursor-pointer border-2 transition-all duration-300 shadow-lg group ${
                     isSelected
                       ? 'border-orange-500 ring-2 ring-inset ring-orange-500/70 opacity-100 z-10'

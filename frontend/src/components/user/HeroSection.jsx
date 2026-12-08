@@ -292,7 +292,10 @@ const HeroSection = ({ theme, selectedType, onSearch, hideGetStarted = false }) 
     }, []);
 
     return (
-        <motion.section className="relative w-full pt-0 pb-2 flex flex-col bg-transparent">
+        // pt-12 below lg: the white MobileTopNav is fixed at the top there (48px)
+        // and the page has no padding for it, so it used to hide the top 48px
+        // of the banner. Start the banner under it instead.
+        <motion.section className="relative w-full pt-12 lg:pt-1 pb-2 flex flex-col bg-transparent">
 
 
 

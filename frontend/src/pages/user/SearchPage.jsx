@@ -955,6 +955,26 @@ const SearchPage = () => {
                             tab={searchParams.get('tab') || undefined}
                             transactionType={searchParams.get('transactionType') || undefined}
                             propertyCategory={searchParams.get('propertyCategory') || undefined}
+                            // A locality / city keeps the filters already on this page;
+                            // only the place (and any BHK typed with it) changes.
+                            onPickPlace={(place) => {
+                                const typedBhk = parseSearchQuery(searchInputValue).bhk;
+                                setSuggestionsOpen(false);
+                                setSearchInputValue(place);
+                                typedQueryRef.current = place;
+                                setSearchParams(prev => {
+                                    const p = Object.fromEntries([...prev]);
+                                    delete p.search;
+                                    delete p.city;
+                                    p.areas = place;
+                                    if (typedBhk) {
+                                        const existing = p.bhkType ? p.bhkType.split(',').filter(Boolean) : [];
+                                        typedBhk.split(',').forEach((b) => { if (!existing.includes(b)) existing.push(b); });
+                                        p.bhkType = existing.join(',');
+                                    }
+                                    return p;
+                                }, { replace: true });
+                            }}
                             onSelect={(item) => {
                                 setSuggestionsOpen(false);
                                 setSearchInputValue(item.label);

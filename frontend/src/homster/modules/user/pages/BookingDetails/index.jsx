@@ -402,48 +402,6 @@ const BookingDetails = () => {
     if (paying) return;
 
     // Always create a fresh order: a stored one may be the (already paid) advance order.
-    const reuseStoredOrder = false;
-    if (reuseStoredOrder && booking.razorpayOrderId) {
-      // Open Razorpay with existing order
-      const options = {
-        key: import.meta.env.VITE_RAZORPAY_KEY_ID,
-        amount: Math.round((booking.finalAmount || 0) * 100),
-        currency: 'INR',
-        order_id: booking.razorpayOrderId,
-        name: 'GetRight Home',
-        description: `Payment for ${booking.serviceName}`,
-        handler: async function (response) {
-          toast.loading('Verifying payment...');
-          const verifyResponse = await paymentService.verifyPayment({
-            razorpay_order_id: response.razorpay_order_id,
-            razorpay_payment_id: response.razorpay_payment_id,
-            razorpay_signature: response.razorpay_signature,
-            bookingId: booking._id || booking.id
-          });
-          toast.dismiss();
-
-          if (verifyResponse.success) {
-            toast.success('Payment successful!');
-            window.location.reload();
-          } else {
-            toast.error('Payment verification failed');
-          }
-          setPaying(false);
-        },
-        modal: {
-          ondismiss: function () {
-            setPaying(false);
-          }
-        },
-        prefill: { name: 'User', contact: '' },
-        theme: { color: themeColors.button }
-      };
-      setPaying(true);
-      const razorpay = new window.Razorpay(options);
-      razorpay.open();
-      return;
-    }
-
     try {
       setPaying(true);
       toast.loading('Creating payment order...');
@@ -465,7 +423,8 @@ const BookingDetails = () => {
       }
 
       const options = {
-        key: import.meta.env.VITE_RAZORPAY_KEY_ID,
+        // Public Key ID comes from the backend; never read it from VITE_* env.
+        key: orderResponse.razorpayKeyId,
         amount: orderResponse.order.amount,
         currency: orderResponse.order.currency || 'INR',
         order_id: orderResponse.order.id,
@@ -540,7 +499,7 @@ const BookingDetails = () => {
       }
 
       const options = {
-        key: import.meta.env.VITE_RAZORPAY_KEY_ID,
+        key: orderResponse.razorpayKeyId,
         amount: orderResponse.order.amount,
         currency: orderResponse.order.currency || 'INR',
         order_id: orderResponse.order.id,

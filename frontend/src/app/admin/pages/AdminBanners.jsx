@@ -6,26 +6,152 @@ import {
 } from 'lucide-react';
 import axios from 'axios';
 import toast from 'react-hot-toast';
+import BannerArt from '../../../components/user/BannerArt';
+import { BANNER_SIZES } from '../../../components/user/bannerSizes';
+import BannerCropper from '../components/BannerCropper';
 
 const API_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000/api';
+
+const EMPTY_FORM = {
+    title: '',
+    link: '',
+    order: 0,
+    type: 'home',
+    imageUrl: '',
+    imagePublicId: '',
+    mobileImageUrl: '',
+    mobileImagePublicId: '',
+    linkedItemType: '',
+    linkedItem: ''
+};
+
+// Dashed guides over a preview: the middle part every screen shows (desktop
+// only), and the strip at the bottom the search bar covers. The difference
+// blend keeps the white lines visible on light and dark images alike.
+const BannerGuides = ({ size }) => {
+    const sideInset = size.safeWidth ? ((size.width - size.safeWidth) / 2 / size.width) * 100 : null;
+    return (
+        <div className="pointer-events-none absolute inset-0 mix-blend-difference">
+            {sideInset !== null && (
+                <div className="absolute inset-y-0 border-x-2 border-dashed border-white" style={{ left: `${sideInset}%`, right: `${sideInset}%` }} />
+            )}
+            <div className="absolute inset-x-0 border-t-2 border-dashed border-white" style={{ bottom: `${(size.keepClearBottom / size.height) * 100}%` }} />
+        </div>
+    );
+};
+
+// One image slot of the banner form. The preview box has the image's full
+// shape and draws it the way the home page does, with guides for what smaller
+// screens trim and what the search bar covers. The line under it says
+// whether the image is the right shape; Adjust crops it to that shape.
+const BannerImageField = ({ title, required = false, size, note, imageUrl, uploading, onFileChange, onAdjust, onRemove, boxClassName = '' }) => {
+    // Pixel size of the image, read from the image file itself.
+    const [probe, setProbe] = useState(null);
+    useEffect(() => {
+        if (!imageUrl) return undefined;
+        let cancelled = false;
+        const img = new Image();
+        img.onload = () => {
+            if (!cancelled) setProbe({ url: imageUrl, width: img.naturalWidth, height: img.naturalHeight });
+        };
+        img.src = imageUrl;
+        return () => { cancelled = true; };
+    }, [imageUrl]);
+    const pixels = probe && probe.url === imageUrl ? probe : null;
+
+    const targetRatio = size.width / size.height;
+    const ratio = pixels ? pixels.width / pixels.height : null;
+    const rightShape = ratio !== null && Math.abs(ratio - targetRatio) / targetRatio <= 0.02;
+
+    return (
+        <div className="space-y-3">
+            <div className="ml-1">
+                <label className="text-sm font-black text-gray-700 uppercase tracking-wider">
+                    {title} {required && <span className="text-red-500">*</span>}
+                </label>
+                <p className="text-xs text-gray-500 mt-1">
+                    Make it <span className="font-bold text-gray-700">{size.width} × {size.height} px</span>. {note}
+                </p>
+            </div>
+            <div
+                className={`relative rounded-3xl border-2 border-dashed overflow-hidden bg-gray-50/50 transition-all ${imageUrl ? 'border-transparent shadow-md' : 'border-gray-200 hover:border-black/20'} ${boxClassName}`}
+                style={{ aspectRatio: ratio && imageUrl ? ratio : `${size.width} / ${size.height}` }}
+            >
+                {uploading ? (
+                    <div className="absolute inset-0 flex flex-col items-center justify-center gap-3">
+                        <Loader2 className="w-10 h-10 animate-spin text-black" />
+                        <span className="text-sm font-bold text-gray-500 uppercase tracking-wider">Uploading...</span>
+                    </div>
+                ) : imageUrl ? (
+                    <>
+                        <BannerArt src={imageUrl} alt="Preview" />
+                        {/* Guides only mean something when the image has the banner's shape */}
+                        {rightShape && <BannerGuides size={size} />}
+                    </>
+                ) : (
+                    <label className="group absolute inset-0 flex flex-col items-center justify-center cursor-pointer p-4 text-center">
+                        <div className="w-12 h-12 bg-white shadow-sm border border-gray-100 rounded-full flex items-center justify-center text-gray-400 mb-3 group-hover:scale-110 group-hover:text-black transition-all">
+                            <Plus size={24} />
+                        </div>
+                        <span className="text-sm font-bold text-gray-500 uppercase tracking-wider">Upload image</span>
+                        <span className="text-xs text-gray-400 mt-1">{size.width} × {size.height} px (Max 2MB)</span>
+                        <input type="file" className="hidden" accept="image/*" onChange={onFileChange} />
+                    </label>
+                )}
+            </div>
+            {imageUrl && !uploading && (
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-2 ml-1">
+                    {pixels && (
+                        <p className={`text-xs font-semibold flex items-center gap-1.5 ${rightShape ? 'text-green-600' : 'text-amber-600'}`}>
+                            {rightShape ? <Check size={14} className="shrink-0" /> : <AlertCircle size={14} className="shrink-0" />}
+                            <span>
+                                {pixels.width} × {pixels.height} px:{' '}
+                                {rightShape
+                                    ? 'right shape, fills the banner on every screen.'
+                                    : ratio > targetRatio
+                                        ? `wider than ${size.width} × ${size.height}, so more of its left and right edges gets trimmed.`
+                                        : `taller than ${size.width} × ${size.height}, so on the home page its top and bottom get trimmed.`}
+                                {!rightShape && ' Use Adjust to crop it to fit.'}
+                            </span>
+                        </p>
+                    )}
+                    {/* A correctly sized image needs nothing: it already fits.
+                        Adjust only shows for an image of the wrong shape. */}
+                    {onAdjust && pixels && !rightShape && (
+                        <button
+                            type="button"
+                            onClick={onAdjust}
+                            className="text-xs font-black text-white bg-orange-500 hover:bg-orange-600 px-3 py-1.5 rounded-lg shadow-sm"
+                        >
+                            Adjust to fit
+                        </button>
+                    )}
+                    <label className="text-xs font-bold text-gray-700 underline cursor-pointer hover:text-black">
+                        Change image
+                        <input type="file" className="hidden" accept="image/*" onChange={onFileChange} />
+                    </label>
+                    {onRemove && (
+                        <button type="button" onClick={onRemove} className="text-xs font-bold text-red-500 underline hover:text-red-600">
+                            Remove
+                        </button>
+                    )}
+                </div>
+            )}
+        </div>
+    );
+};
 
 const AdminBanners = () => {
     const [banners, setBanners] = useState([]);
     const [loading, setLoading] = useState(true);
     const [isModalOpen, setIsModalOpen] = useState(false);
     const [editingBanner, setEditingBanner] = useState(null);
-    const [formData, setFormData] = useState({
-        title: '',
-        link: '',
-        order: 0,
-        type: 'home',
-        imageUrl: '',
-        imagePublicId: '',
-        linkedItemType: '',
-        linkedItem: ''
-    });
+    const [formData, setFormData] = useState(EMPTY_FORM);
     const [properties, setProperties] = useState([]);
-    const [uploading, setUploading] = useState(false);
+    // Per image slot: the desktop and mobile images upload separately.
+    const [uploading, setUploading] = useState({ desktop: false, mobile: false });
+    // Which image slot the Adjust cropper is open for ('desktop', 'mobile' or null).
+    const [cropSlot, setCropSlot] = useState(null);
 
     // Search and Filter State
     const [searchTerm, setSearchTerm] = useState('');
@@ -96,15 +222,27 @@ const AdminBanners = () => {
         }
     };
 
-    const handleImageUpload = async (e) => {
+    // slot: 'desktop' or 'mobile', the banner image the picked file is for.
+    const handleImageUpload = (slot) => (e) => {
         const file = e.target.files[0];
-        if (!file) return;
+        e.target.value = ''; // so picking the same file again still uploads it
+        if (file) uploadImage(slot, file);
+    };
 
+    // The cropped image from "Adjust" replaces the slot's image.
+    const handleCropApply = (blob) => {
+        const slot = cropSlot;
+        const { width, height } = BANNER_SIZES[slot];
+        setCropSlot(null);
+        uploadImage(slot, new File([blob], `banner-${slot}-${width}x${height}.jpg`, { type: 'image/jpeg' }));
+    };
+
+    const uploadImage = async (slot, file) => {
         const uploadData = new FormData();
         uploadData.append('image', file);
 
         try {
-            setUploading(true);
+            setUploading((prev) => ({ ...prev, [slot]: true }));
             const token = localStorage.getItem('adminToken');
             const response = await axios.post(`${API_URL}/banners/upload`, uploadData, {
                 headers: {
@@ -114,25 +252,26 @@ const AdminBanners = () => {
             });
 
             if (response.data.success) {
-                setFormData({
-                    ...formData,
-                    imageUrl: response.data.url,
-                    imagePublicId: response.data.publicId
-                });
+                const fields = slot === 'mobile'
+                    ? { mobileImageUrl: response.data.url, mobileImagePublicId: response.data.publicId }
+                    : { imageUrl: response.data.url, imagePublicId: response.data.publicId };
+                // Functional update: the other slot may have finished uploading
+                // meanwhile, and spreading a stale formData would undo it.
+                setFormData((prev) => ({ ...prev, ...fields }));
                 toast.success('Image uploaded successfully');
             }
 
         } catch (error) {
             toast.error('Image upload failed');
         } finally {
-            setUploading(false);
+            setUploading((prev) => ({ ...prev, [slot]: false }));
         }
     };
 
     const handleSubmit = async (e) => {
         e.preventDefault();
         if (!formData.imageUrl) {
-            return toast.error('Please upload an image');
+            return toast.error('Please upload the desktop banner image');
         }
 
         try {
@@ -157,7 +296,7 @@ const AdminBanners = () => {
             }
             setIsModalOpen(false);
             setEditingBanner(null);
-            setFormData({ title: '', link: '', order: 0, type: 'home', imageUrl: '', imagePublicId: '', linkedItemType: '', linkedItem: '' });
+            setFormData(EMPTY_FORM);
             fetchBanners();
         } catch (error) {
             toast.error(error.response?.data?.message || 'Action failed');
@@ -202,6 +341,8 @@ const AdminBanners = () => {
             type: banner.type,
             imageUrl: banner.imageUrl,
             imagePublicId: banner.imagePublicId,
+            mobileImageUrl: banner.mobileImageUrl || '',
+            mobileImagePublicId: banner.mobileImagePublicId || '',
             linkedItemType: banner.linkedItemType || '',
             linkedItem: banner.linkedItem?._id || banner.linkedItem || ''
         });
@@ -231,43 +372,43 @@ const AdminBanners = () => {
             </div>
 
             <form onSubmit={handleSubmit} className="space-y-8">
-                {/* Image Upload Area */}
-                <div className="space-y-3">
-                    <label className="text-sm font-black text-gray-700 uppercase tracking-wider ml-1">Banner Image <span className="text-red-500">*</span></label>
-                    <div className="relative group max-w-2xl">
-                        {/* Same shape as the home page banner box (~1920x560), so the
-                            preview shows what visitors will actually see. */}
-                        <div className={`aspect-[1920/560] rounded-3xl border-2 border-dashed transition-all flex flex-col items-center justify-center overflow-hidden bg-gray-50/50 ${formData.imageUrl ? 'border-transparent shadow-md' : 'border-gray-200 hover:border-black/20'
-                            }`}>
-                            {uploading ? (
-                                <div className="flex flex-col items-center gap-3">
-                                    <Loader2 className="w-10 h-10 animate-spin text-black" />
-                                    <span className="text-sm font-bold text-gray-500 uppercase tracking-wider">Uploading...</span>
-                                </div>
-                            ) : formData.imageUrl ? (
-                                <>
-                                    <img src={formData.imageUrl} className="w-full h-full object-cover" alt="Preview" />
-                                    <div className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity flex flex-col items-center justify-center gap-3 backdrop-blur-sm">
-                                        <label className="bg-white text-black px-6 py-3 rounded-xl font-bold cursor-pointer hover:scale-105 transition-transform shadow-xl flex items-center gap-2">
-                                            <ImageIcon size={20} /> Change Image
-                                            <input type="file" className="hidden" accept="image/*" onChange={handleImageUpload} />
-                                        </label>
-                                    </div>
-                                </>
-                            ) : (
-                                <label className="w-full h-full flex flex-col items-center justify-center cursor-pointer p-6 text-center">
-                                    <div className="w-16 h-16 bg-white shadow-sm border border-gray-100 rounded-full flex items-center justify-center text-gray-400 mb-4 group-hover:scale-110 group-hover:text-black transition-all">
-                                        <Plus size={32} />
-                                    </div>
-                                    <span className="text-sm font-bold text-gray-500 uppercase tracking-wider">Upload Desktop Banner</span>
-                                    <span className="text-xs text-gray-400 mt-2">Recommended size: 1920x560px, wide banner (Max 2MB)</span>
-                                    <span className="text-[11px] text-gray-400 mt-1">Square or tall images get cropped top and bottom on the home page</span>
-                                    <input type="file" className="hidden" accept="image/*" onChange={handleImageUpload} />
-                                </label>
-                            )}
-                        </div>
-                    </div>
+                {/* Banner images, one per screen size, each previewed at the
+                    exact shape the home page shows it in (see bannerSizes.js). */}
+                <div className="space-y-8">
+                    <BannerImageField
+                        title="Desktop banner"
+                        required
+                        size={BANNER_SIZES.desktop}
+                        note={`Shown on laptops, monitors and tablets at full width. Smaller screens trim the left and right edges, so keep the logo, text and buttons in the middle ${BANNER_SIZES.desktop.safeWidth}px and above the bottom ${BANNER_SIZES.desktop.keepClearBottom}px (dashed lines on the preview).`}
+                        imageUrl={formData.imageUrl}
+                        uploading={uploading.desktop}
+                        onFileChange={handleImageUpload('desktop')}
+                        onAdjust={() => setCropSlot('desktop')}
+                        boxClassName="max-w-2xl"
+                    />
+                    <BannerImageField
+                        title="Mobile banner (optional)"
+                        size={BANNER_SIZES.mobile}
+                        note={`Shown on phones; without it, phones show the middle of the desktop image. Keep text and buttons above the bottom ${BANNER_SIZES.mobile.keepClearBottom}px, where the search bar covers it.`}
+                        imageUrl={formData.mobileImageUrl}
+                        uploading={uploading.mobile}
+                        onFileChange={handleImageUpload('mobile')}
+                        onAdjust={() => setCropSlot('mobile')}
+                        onRemove={() => setFormData((prev) => ({ ...prev, mobileImageUrl: '', mobileImagePublicId: '' }))}
+                        boxClassName="max-w-xs"
+                    />
                 </div>
+
+                {cropSlot && (
+                    <BannerCropper
+                        src={cropSlot === 'mobile' ? formData.mobileImageUrl : formData.imageUrl}
+                        size={BANNER_SIZES[cropSlot]}
+                        title={cropSlot === 'mobile' ? 'Adjust mobile banner' : 'Adjust desktop banner'}
+                        overlay={<BannerGuides size={BANNER_SIZES[cropSlot]} />}
+                        onCancel={() => setCropSlot(null)}
+                        onApply={handleCropApply}
+                    />
+                )}
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-6 bg-gray-50/50 p-6 rounded-3xl border border-gray-100">
                     <div className="space-y-3">
@@ -434,7 +575,7 @@ const AdminBanners = () => {
                     </button>
                     <button
                         type="submit"
-                        disabled={uploading}
+                        disabled={uploading.desktop || uploading.mobile}
                         className="flex-[2] bg-black text-white py-4 px-6 rounded-2xl font-black shadow-xl shadow-black/20 hover:bg-gray-900 transition-all active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-3 text-lg"
                     >
                         <Save size={22} />
@@ -458,7 +599,7 @@ const AdminBanners = () => {
                 <button
                     onClick={() => {
                         setEditingBanner(null);
-                        setFormData({ title: '', link: '', order: 0, type: 'home', imageUrl: '', imagePublicId: '', linkedItemType: '', linkedItem: '' });
+                        setFormData(EMPTY_FORM);
                         setSearchTerm('');
                         setIsModalOpen(true);
                     }}
@@ -528,9 +669,16 @@ const AdminBanners = () => {
                                                     <LinkIcon size={12} />
                                                     {banner.link ? banner.link : (banner.linkedItem?.propertyName ? `Linked to: ${banner.linkedItem.propertyName}` : 'No link set')}
                                                 </span>
-                                                <span className="inline-flex mt-2 px-2 py-0.5 rounded-full bg-gray-100 text-[10px] font-bold text-gray-500 w-fit uppercase">
-                                                    {banner.type}
-                                                </span>
+                                                <div className="flex flex-wrap gap-1.5 mt-2">
+                                                    <span className="inline-flex px-2 py-0.5 rounded-full bg-gray-100 text-[10px] font-bold text-gray-500 w-fit uppercase">
+                                                        {banner.type}
+                                                    </span>
+                                                    {!banner.mobileImageUrl && (
+                                                        <span className="inline-flex px-2 py-0.5 rounded-full bg-amber-50 text-[10px] font-bold text-amber-600 w-fit uppercase">
+                                                            No mobile image
+                                                        </span>
+                                                    )}
+                                                </div>
                                             </div>
                                         </td>
                                         <td className="px-6 py-4 text-center">

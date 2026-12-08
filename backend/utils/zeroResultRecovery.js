@@ -6,6 +6,7 @@
 // not a pretend result for what they asked.
 
 import Property from '../models/Property.js';
+import { escapeRegex } from './escapeRegex.js';
 
 // Order matters: the constraints users are most willing to give up come first,
 // so the top alternative is the smallest compromise.
@@ -32,13 +33,13 @@ const countFor = async (filters) => {
   const query = { ...BASE_MATCH };
 
   if (filters.areas) {
-    query['address.city'] = new RegExp(String(filters.areas).split(',')[0].trim(), 'i');
+    query['address.city'] = new RegExp(escapeRegex(String(filters.areas).split(',')[0].trim()), 'i');
   }
   if (filters.subType) {
-    query.propertyType = new RegExp(String(filters.subType).split(',')[0].trim(), 'i');
+    query.propertyType = new RegExp(escapeRegex(String(filters.subType).split(',')[0].trim()), 'i');
   }
   if (filters.transactionType) {
-    query.transactionType = new RegExp(String(filters.transactionType), 'i');
+    query.transactionType = new RegExp(escapeRegex(String(filters.transactionType)), 'i');
   }
 
   try {

@@ -476,7 +476,8 @@ const Home = () => {
         return;
       }
 
-      const razorpayKey = import.meta.env.VITE_RAZORPAY_KEY_ID;
+      // Public Key ID comes from the backend (/users/vip/purchase); never from VITE_* env.
+      const razorpayKey = orderRes.key;
       if (!razorpayKey) {
         toast.error('Payment key not configured.');
         setVipLoading(false);

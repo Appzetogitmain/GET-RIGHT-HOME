@@ -5,8 +5,10 @@
 // (regex/keyword based, no external NLP service) — it only needs to recognise
 // the patterns people actually type into a property search box.
 
+import { extractBhks } from './bhkQuery';
+
 const TYPE_KEYWORDS = [
-  [/\bvilla(s)?\b/i, 'Independent House / Villa'],
+  [/\bvill?a+s?\b/i, 'Independent House / Villa'],
   [/\bindependent house\b/i, 'Independent House / Villa'],
   [/\bplot(s)?\b|\bland\b/i, 'Plot / Land'],
   [/\bstudio\b|\b1\s*rk\b/i, '1 RK / Studio Apartment'],
@@ -14,10 +16,12 @@ const TYPE_KEYWORDS = [
   [/\boffice(s)?\b/i, 'Office'],
   [/\bshop(s)?\b|\bretail\b|\bshowroom\b/i, 'Retail'],
   [/\bwarehouse\b|\bstorage\b/i, 'Storage'],
-  [/\bflat(s)?\b|\bapartment(s)?\b|\bhouse\b|\bhome(s)?\b|\broom(s)?\b/i, 'Apartment'],
+  [/\bflat(s)?\b|\bap+a?r+t+\s*m+[ae]*n+t*s?\b|\bhouse\b|\bhome(s)?\b|\broom(s)?\b/i, 'Apartment'],
 ];
 
-const FILLER_WORDS = /\b(for|properties|property|near|around|under|below|above|upto|up to|in|at|a|an|the)\b/gi;
+const NAME_BREAKERS = /^(for|properties|property|near|around|in|at|a|an|the|luxury|new|cheap|furnished|independent|ready|resale)$/i;
+
+const FILLER_WORDS =/\b(for|properties|property|near|around|under|below|above|upto|up to|in|at|a|an|the)\b/gi;
 
 /**
  * @param {string} raw the raw text typed into the search box
@@ -53,14 +57,13 @@ export function parseSearchQuery(raw) {
     working = working.replace(/\bco-?ed\b|\bunisex\b/g, ' ');
   }
 
-  // BHK / bedroom count — "2bhk", "2 bhk", "2bk", "2 bed", "3bedrooms", "1rk"
-  const bhkMatch = working.match(/\b(\d+)\s*[- ]?\s*(bhk|bk|beds?|bedrooms?|rk)\b/);
-  if (bhkMatch) {
-    const n = parseInt(bhkMatch[1], 10);
-    if (n > 0) {
-      result.bhk = n >= 4 ? '4+BHK' : `${n}BHK`;
-      working = working.replace(bhkMatch[0], ' ');
-    }
+  // BHK / bedroom count — "2bhk", "2 bhk", "2bhkk", "2 b h k", "2bk", "2 bed",
+  // "3bedrooms", "1rk", "two bhk", "2 & 3 bhk". Several values are joined with
+  // commas, which is exactly what the bhkType URL param takes.
+  const { bhks, rest } = extractBhks(working);
+  if (bhks.length) {
+    result.bhk = bhks.join(',');
+    working = ` ${rest} `;
   }
 
   // Transaction type — an explicit signal in the text wins over whatever tab
@@ -88,7 +91,11 @@ export function parseSearchQuery(raw) {
   // Property type — first match wins; "room"/"flat"/"apartment"/"house" all
   // read as a generic residential unit unless a more specific type matched.
   for (const [re, value] of TYPE_KEYWORDS) {
-    if (re.test(working)) {
+    const m = working.match(re);
+    if (m) {
+      // "sarthak villa" / "green apartments": the type word belongs to the name.
+      const prev = working.slice(0, m.index).trim().split(/\s+/).filter(Boolean).pop();
+      if (prev && /[a-z]/.test(prev) && !NAME_BREAKERS.test(prev)) break;
       result.subType = value;
       working = working.replace(re, ' ');
       break;

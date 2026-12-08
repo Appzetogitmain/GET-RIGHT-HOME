@@ -1506,7 +1506,9 @@ export const getHotelDetails = async (req, res) => {
     res.status(200).json({
       success: true,
       hotel: {
-        ...property.toObject(),
+        // flattenMaps: dynamicData is a Mongoose Map; without this it is sent
+        // as a native Map, which JSON-serialises to {} and hides every form answer.
+        ...property.toObject({ flattenMaps: true }),
         rooms: roomTypes
       },
       bookings: [],

@@ -123,7 +123,7 @@ const PackersMoversPage = () => {
     if (!window.Razorpay) throw new Error('Payment gateway is not ready. Please try again.');
     await new Promise((resolve, reject) => {
       const rzp = new window.Razorpay({
-        key: order.razorpayKeyId || import.meta.env.VITE_RAZORPAY_KEY_ID,
+        key: order.razorpayKeyId,
         amount: order.order.amount,
         currency: order.order.currency || 'INR',
         order_id: order.order.id,

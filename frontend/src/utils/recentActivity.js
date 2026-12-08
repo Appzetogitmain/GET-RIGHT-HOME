@@ -4,6 +4,8 @@
 // Logged-in users get this for free on this device; syncing it server-side
 // per account is a separate, later step if that's ever needed.
 
+import { extractBhks, normalizeBhkValue } from './bhkQuery';
+
 const SEARCH_KEY = 'grh_recent_searches';
 const VIEW_KEY = 'grh_recently_viewed';
 const MAX_SEARCHES = 6;
@@ -54,6 +56,25 @@ export const normalizeSearchEntry = (entry) => {
   if (!entry) return null;
   const url = entry.url || '';
   const timestamp = entry.timestamp || entry.at || Date.now();
+
+  // A property opened straight from the search suggestions: its name is the label
+  // as-is ("Sarthak Villa - 2 & 3 BHK" must not be re-parsed as a BHK filter), and
+  // it is one entry per property, never merged with a filter search.
+  if (url.startsWith('/property/')) {
+    return {
+      id: entry.id || url,
+      key: url,
+      tab: entry.tab || 'buy',
+      places: [],
+      city: entry.city || '',
+      label: entry.label || 'Property',
+      subLabel: entry.subLabel || '',
+      filters: { types: [], bhks: [], status: [], postedBy: [], budget: [0, null] },
+      url,
+      timestamp,
+      at: timestamp
+    };
+  }
   let tab = entry.tab || 'buy';
   let places = Array.isArray(entry.places) ? [...entry.places] : [];
   let types = entry.filters?.types ? [...entry.filters.types] : [];
@@ -103,11 +124,38 @@ export const normalizeSearchEntry = (entry) => {
     }
   }
 
+  // "2 bhk", "2BHK" and "2" are one configuration. Older entries also saved a
+  // typed "2bhkk" as a place — move those into the BHK list so the entry reads
+  // right and dedupes against the same search made today.
+  const cleanPlaces = [];
+  places.forEach((p) => {
+    const { bhks: found, rest } = extractBhks(p);
+    if (found.length && !rest) found.forEach((b) => bhks.push(b));
+    else cleanPlaces.push(p);
+  });
+  const placesChanged = cleanPlaces.length !== places.length;
+  places = cleanPlaces;
+  bhks = [...new Set(bhks.map((b) => normalizeBhkValue(b) || b))];
+
   const tabTitle = tab ? tab.charAt(0).toUpperCase() + tab.slice(1) : 'Buy';
-  const label = entry.label || (places.length ? `${tabTitle} in ${places.join(', ')}` : `${tabTitle} Properties`);
+  const bhkText = bhks.map((b) => b.replace(/BHK/i, ' BHK')).join(', ');
+  const defaultLabel = places.length
+    ? `${tabTitle} in ${places.join(', ')}`
+    : (bhkText ? `${bhkText} Properties` : `${tabTitle} Properties`);
+  // A saved generic label ("Buy Properties") or one built around a stray BHK
+  // place is replaced by the clearer default.
+  let label = entry.label && !placesChanged && !(bhkText && /^\w+ Properties$/.test(entry.label))
+    ? entry.label
+    : defaultLabel;
+  // A label that is the raw typed text ("2bhkk in bengaluru") is stored with the
+  // BHK spelled properly ("2 BHK in bengaluru").
+  const inLabel = extractBhks(label);
+  if (inLabel.bhks.length) {
+    label = [inLabel.bhks.map((b) => b.replace(/BHK/i, ' BHK')).join(', '), inLabel.rest].filter(Boolean).join(' ');
+  }
   const city = entry.city || places[0] || '';
 
-  let subLabel = entry.subLabel;
+  let subLabel = placesChanged ? '' : entry.subLabel;
   if (!subLabel) {
     const parts = [];
     if (bhks.length) parts.push(bhks.map((b) => b.replace(/BHK/i, ' BHK')).join(', '));
@@ -124,10 +172,16 @@ export const normalizeSearchEntry = (entry) => {
     subLabel = parts.length ? parts.join(' • ') : 'All Property Types • Any Budget';
   }
 
-  const id = entry.id || `${tab}-${places.join('-')}-${bhks.join('-')}-${types.join('-')}-${budget[0] || 0}-${budget[1] || 0}`.toLowerCase().replace(/[^a-z0-9-]/g, '_');
+  const id = (!placesChanged && entry.id) || `${tab}-${places.join('-')}-${bhks.join('-')}-${types.join('-')}-${budget[0] || 0}-${budget[1] || 0}`.toLowerCase().replace(/[^a-z0-9-]/g, '_');
+
+  // What the search means, independent of how it was spelled or ordered:
+  // "2 bhk" + "Sarthak Villa" and "Sarthak villa" + "2BHK" are one entry.
+  const sortedLower = (arr) => arr.map((x) => String(x).trim().toLowerCase().replace(/\s+/g, ' ')).filter(Boolean).sort().join('|');
+  const key = [tab, sortedLower(places), sortedLower(bhks), sortedLower(types), sortedLower(status), sortedLower(postedBy), budget[0] || 0, budget[1] || 0].join('~');
 
   return {
     id,
+    key,
     tab,
     places,
     city,
@@ -164,8 +218,9 @@ export const addRecentSearch = (entry) => {
   const normalized = normalizeSearchEntry(entry);
   if (!normalized) return;
 
-  const existing = readList(SEARCH_KEY);
+  const existing = readList(SEARCH_KEY).map(normalizeSearchEntry).filter(Boolean);
   const filtered = existing.filter((s) => {
+    if (normalized.key && s.key === normalized.key) return false;
     if (normalized.id && s.id === normalized.id) return false;
     if (normalized.url && s.url === normalized.url) return false;
     if (normalized.label && s.label === normalized.label) return false;

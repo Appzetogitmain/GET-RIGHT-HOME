@@ -43,7 +43,7 @@ export const getPropertiesForBanners = async (req, res) => {
 // @access  Private (Admin)
 export const createBanner = async (req, res) => {
   try {
-    const { title, link, order, type, imageUrl, imagePublicId, linkedItemType, linkedItem } = req.body;
+    const { title, link, order, type, imageUrl, imagePublicId, mobileImageUrl, mobileImagePublicId, linkedItemType, linkedItem } = req.body;
 
     const banner = new Banner({
       title: title || '',
@@ -53,7 +53,9 @@ export const createBanner = async (req, res) => {
       order: order !== undefined ? Number(order) : 0,
       type: type || 'home',
       imageUrl,
-      imagePublicId
+      imagePublicId,
+      mobileImageUrl: mobileImageUrl || '',
+      mobileImagePublicId: mobileImagePublicId || ''
     });
 
     const savedBanner = await banner.save();
@@ -68,7 +70,7 @@ export const createBanner = async (req, res) => {
 // @access  Private (Admin)
 export const updateBanner = async (req, res) => {
   try {
-    const { title, link, order, type, isActive, imageUrl, imagePublicId, linkedItemType, linkedItem } = req.body;
+    const { title, link, order, type, isActive, imageUrl, imagePublicId, mobileImageUrl, mobileImagePublicId, linkedItemType, linkedItem } = req.body;
     
     const banner = await Banner.findById(req.params.id);
     if (!banner) {
@@ -85,6 +87,10 @@ export const updateBanner = async (req, res) => {
     
     if (imageUrl) banner.imageUrl = imageUrl;
     if (imagePublicId) banner.imagePublicId = imagePublicId;
+    // The mobile image is optional, so an empty value removes it. Left out
+    // (e.g. the status toggle), it stays as it is.
+    if (mobileImageUrl !== undefined) banner.mobileImageUrl = mobileImageUrl || '';
+    if (mobileImagePublicId !== undefined) banner.mobileImagePublicId = mobileImagePublicId || '';
 
     const updatedBanner = await banner.save();
     res.status(200).json(updatedBanner);
@@ -106,6 +112,14 @@ export const deleteBanner = async (req, res) => {
     // Delete from Cloudinary if exists
     if (banner.imagePublicId) {
       await deleteFromCloudinary(banner.imagePublicId);
+    }
+    // Best effort: a failure here shouldn't block deleting the banner.
+    if (banner.mobileImagePublicId) {
+      try {
+        await deleteFromCloudinary(banner.mobileImagePublicId);
+      } catch (error) {
+        console.error('Failed to delete mobile banner image:', error.message);
+      }
     }
 
     await Banner.findByIdAndDelete(req.params.id);
