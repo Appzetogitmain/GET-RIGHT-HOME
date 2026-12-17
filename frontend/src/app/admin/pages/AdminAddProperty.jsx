@@ -8,6 +8,7 @@ import adminService from '../../../services/adminService';
 import { api, hotelService } from '../../../services/apiService';
 import toast from 'react-hot-toast';
 import LocationSelector from '../../../components/ui/LocationSelector';
+import { resolveSubFieldOptions, subFieldEmptyLabel } from '../../../utils/repeaterFieldOptions';
 
 const unitFieldMapping = {
   carpetArea: 'carpetAreaUnit',
@@ -1229,8 +1230,8 @@ const AdminAddProperty = () => {
                               }}
                               className="border rounded-lg px-3 py-2 text-[13px] w-full outline-none focus:border-blue-500 bg-white"
                             >
-                              <option value="">Select an option</option>
-                              {subF.options?.map(opt => (
+                              <option value="">{subFieldEmptyLabel(subF, resolveSubFieldOptions(subF, formData, item[subF.name]))}</option>
+                              {resolveSubFieldOptions(subF, formData, item[subF.name]).map(opt => (
                                 <option key={opt} value={opt}>{opt}</option>
                               ))}
                             </select>

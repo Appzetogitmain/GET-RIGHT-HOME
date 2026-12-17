@@ -209,7 +209,9 @@ export const getPublicBuilderDetails = async (req, res) => {
         ongoingCount++;
       }
 
-      let rawPrice = p.startingPrice || p.minPrice || p.buyDetails?.expectedPrice || p.dynamicData?.price || p.dynamicData?.expectedPrice || p.dynamicData?.minPrice || p.expectedPrice || null;
+      // priceRange is derived from Step 4 unit pricing (Step 8 floor plans no
+      // longer carry a price of their own).
+      let rawPrice = p.startingPrice || p.minPrice || p.priceRange?.min || p.buyDetails?.expectedPrice || p.dynamicData?.price || p.dynamicData?.expectedPrice || p.dynamicData?.minPrice || p.expectedPrice || null;
 
       if (!rawPrice && p.dynamicData?.floorPlans && p.dynamicData.floorPlans.length > 0) {
         const prices = p.dynamicData.floorPlans.map(fp => Number(fp.price)).filter(val => !isNaN(val) && val > 0);

@@ -70,31 +70,39 @@ export const AMENITIES_APARTMENT = [
   '24x7 Security', 'Fire Fighting System', 'Lift(s)', 'Car Parking', 'Visitor Parking',
   'EV Charging Point', "Children's Play Area", 'Landscaped Garden', 'Power Backup', 'Intercom',
   'Multipurpose Hall', 'Rain Water Harvesting', 'Sewage Treatment Plant', 'Amphitheatre',
-  'Tennis Court', 'Badminton Court', 'Basketball Court', 'Yoga / Meditation Area', 'Vaastu Compliant'
+  'Tennis Court', 'Badminton Court', 'Basketball Court', 'Yoga / Meditation Area', 'Gated Community',
+  'Vaastu Compliant'
 ];
 
+// Private garden / pool are asked per villa in Step 4 and the terrace is a
+// Step 6 specification, so they are not repeated as project amenities.
 export const AMENITIES_VILLA = [
-  'Private Garden', 'Private Pool', 'Private Terrace', 'Club House', 'Gym', "Children's Play Area",
+  'Club House', 'Gym', "Children's Play Area",
   '24x7 Security', 'CCTV Surveillance', 'Car Parking', 'EV Charging Point', 'Landscaped Garden',
   'Jogging Track', 'Power Backup', 'Rain Water Harvesting', 'Gated Community', 'Vaastu Compliant'
 ];
 
+// Roads, drainage, water, electricity, boundary wall and plantation are Step 6
+// plot specifications (with more detail than a checkbox), so they are not
+// repeated here.
 export const AMENITIES_PLOT = [
-  'Blacktop / BT Roads', 'Underground Drainage', 'Water Supply', 'Electricity Connection',
-  'Street Lights', 'Parks / Open Spaces', '24x7 Security', 'Compound / Boundary Wall',
-  'Club House', 'Avenue Plantation', 'Rain Water Harvesting', 'Vaastu Compliant'
+  'Street Lights', 'Parks / Open Spaces', '24x7 Security', 'Club House',
+  'Rain Water Harvesting', 'Vaastu Compliant'
 ];
 
+// HVAC and fire system are Step 6 commercial specifications. "DG Backup" was
+// the same thing as "Power Backup".
 export const AMENITIES_COMMERCIAL = [
-  'Power Backup', 'Fire Safety System', 'High-Speed Lifts', 'Car Parking', 'Visitor Parking',
-  'Central HVAC', 'Loading / Unloading Bay', 'Service Lift', '24x7 Security', 'CCTV Surveillance',
-  'Food Court / Cafeteria', 'Conference Facility', 'EV Charging Point', 'DG Backup'
+  'Power Backup', 'High-Speed Lifts', 'Car Parking', 'Visitor Parking',
+  'Loading / Unloading Bay', 'Service Lift', '24x7 Security', 'CCTV Surveillance',
+  'Food Court / Cafeteria', 'Conference Facility', 'EV Charging Point'
 ];
 
+// EV charging and gated community are amenities, so they are not repeated as highlights.
 export const HIGHLIGHT_OPTIONS = [
   'IGBC Certified Green Building', 'Premium Specifications', 'High-Speed Elevators',
-  'Smart Home Features', 'EV Charging Stations', 'Metro Connectivity',
-  'Close to IT Hubs', 'Luxury Finishes', 'Award Winning Design', 'Gated Community'
+  'Smart Home Features', 'Metro Connectivity',
+  'Close to IT Hubs', 'Luxury Finishes', 'Award Winning Design'
 ];
 
 // Kept as the union so any older consumer importing AMENITY_OPTIONS still works.
@@ -134,15 +142,14 @@ const projectSummaryFields = () => [
   // ---- Villa: phases / villa count / villa types
   { name: 'totalPhases', label: 'Number of Phases', type: 'number', placeholder: 'e.g. 2', required: false, order: 2, dependsOn: onType(VILLA) },
   { name: 'totalVillas', label: 'Number of Villas', type: 'number', placeholder: 'e.g. 120', required: true, order: 3, dependsOn: onType(VILLA) },
-  { name: 'villaTypes', label: 'Villa Types', type: 'multiselect_pill', options: ['2 BHK', '3 BHK', '4 BHK', '5 BHK'], required: false, order: 4, dependsOn: onType(VILLA) },
+  // Villa types come from the Step 4 villa rows, so they aren't asked here.
   { name: 'communityArea', label: 'Community Area (sq.ft)', type: 'number', placeholder: 'e.g. 15000', required: false, order: 5, dependsOn: onType(VILLA) },
 
-  // ---- Plot / Land: layout / plots / roads
-  { name: 'totalLayoutArea', label: 'Total Layout Area (Acres)', type: 'number', placeholder: 'e.g. 12.50', required: false, order: 2, dependsOn: onType(PLOT) },
+  // ---- Plot / Land: layout / plots
+  // Layout area is the Total Land Area above; internal roads are a Step 6 specification.
   { name: 'plotPhases', label: 'Number of Phases', type: 'number', placeholder: 'e.g. 3', required: false, order: 3, dependsOn: onType(PLOT) },
   { name: 'totalPlots', label: 'Total Plots in Project', type: 'number', placeholder: 'e.g. 250', required: true, order: 4, dependsOn: onType(PLOT) },
   { name: 'developmentArea', label: 'Developed Area (Acres)', type: 'number', placeholder: 'e.g. 9.00', required: false, order: 5, dependsOn: onType(PLOT) },
-  { name: 'roadNetwork', label: 'Road Network', type: 'text', placeholder: 'e.g. 40 ft & 30 ft BT roads', required: false, order: 6, dependsOn: onType(PLOT) },
   { name: 'approvalAuthority', label: 'Approval Authority', type: 'text', placeholder: 'e.g. HMDA, DTCP', required: false, order: 7, dependsOn: onType(PLOT) },
 
   // ---- Commercial: buildings / floors / units
@@ -154,7 +161,8 @@ const projectSummaryFields = () => [
   // ---- shared tail
   { name: 'commonArea', label: 'Common Area (sq.ft)', type: 'number', placeholder: 'e.g. 8000', required: false, order: 6, dependsOn: onType([...PLOT, ...COMMERCIAL]) },
   { name: 'openSpacePercentage', label: 'Open Space (%)', type: 'number', placeholder: 'e.g. 70', required: false, order: 7 },
-  { name: 'launchDate', label: 'Launch Date', type: 'date', required: false, order: 8 }
+  // Pre Launch / New Launch projects give their launch date in Step 10, so it is only asked here otherwise.
+  { name: 'launchDate', label: 'Launch Date', type: 'date', required: false, order: 8, dependsOn: onStatus(['Under Construction', 'Ready To Move', 'Completed']) }
   // Possession date is collected once, in Step 10 (status-specific "Expected Possession").
 ];
 
@@ -170,7 +178,7 @@ const unitPricingFields = () => [
     order: 1,
     dependsOn: [onType(APARTMENT), onTxn(SALE)],
     subFields: [
-      { name: 'towerName', label: 'Tower', type: 'text', placeholder: 'e.g. Tower A', required: false, order: 1 },
+      { name: 'towerName', label: 'Tower', type: 'dropdown', optionsFrom: [{ field: 'towers', key: 'towerName' }], optionsFromHint: 'Add towers in Step 3 first', required: false, order: 1 },
       { name: 'floorNumber', label: 'Floor Number', type: 'number', placeholder: 'e.g. 5', required: false, order: 2 },
       { name: 'unitType', label: 'Unit Type', type: 'dropdown', options: ['1 RK', '1 BHK', '2 BHK', '3 BHK', '4 BHK', '5 BHK', 'Penthouse', 'Duplex'], required: true, order: 3 },
       { name: 'carpetArea', label: 'Carpet Area (sq.ft)', type: 'number', placeholder: 'e.g. 1650', required: true, order: 4 },
@@ -179,7 +187,7 @@ const unitPricingFields = () => [
       { name: 'areaUnit', label: 'Area Unit', type: 'dropdown', options: AREA_UNITS, required: false, order: 7 },
       { name: 'facing', label: 'Facing', type: 'dropdown', options: FACING_OPTIONS, required: false, order: 8 },
       { name: 'price', label: 'Price (₹)', type: 'number', placeholder: 'e.g. 12500000', required: true, order: 9 },
-      { name: 'pricePerSqft', label: 'Rate (₹/sq.ft)', type: 'number', placeholder: 'e.g. 6500', required: false, order: 10 },
+      { name: 'pricePerSqft', label: 'Rate (₹/sq.ft) — auto from price if blank', type: 'number', placeholder: 'e.g. 6500', required: false, order: 10 },
       { name: 'totalUnits', label: 'Total Units', type: 'number', placeholder: 'e.g. 60', required: false, order: 11 },
       { name: 'availableUnits', label: 'Available Units', type: 'number', placeholder: 'e.g. 48', required: true, order: 12 },
       { name: 'status', label: 'Status', type: 'dropdown', options: UNIT_STATUS, required: false, order: 13 }
@@ -229,7 +237,7 @@ const unitPricingFields = () => [
       { name: 'facing', label: 'Facing', type: 'dropdown', options: FACING_OPTIONS, required: false, order: 6 },
       { name: 'roadWidth', label: 'Road Width (ft)', type: 'number', placeholder: 'e.g. 30', required: false, order: 7 },
       { name: 'isCornerPlot', label: 'Corner Plot?', type: 'pill', options: ['Yes', 'No'], required: false, order: 8 },
-      { name: 'pricePerSqft', label: 'Rate (₹ per unit area)', type: 'number', placeholder: 'e.g. 2500', required: false, order: 9 },
+      { name: 'pricePerSqft', label: 'Rate (₹ per unit area) — auto from price if blank', type: 'number', placeholder: 'e.g. 2500', required: false, order: 9 },
       { name: 'premium', label: 'Premium (₹)', type: 'number', placeholder: 'e.g. 50000', required: false, order: 10 },
       { name: 'price', label: 'Total Price (₹)', type: 'number', placeholder: 'e.g. 4500000', required: true, order: 11 },
       { name: 'status', label: 'Status', type: 'dropdown', options: UNIT_STATUS, required: false, order: 12 }
@@ -252,7 +260,7 @@ const unitPricingFields = () => [
       { name: 'superArea', label: 'Super Built-up Area (sq.ft)', type: 'number', placeholder: 'e.g. 1200', required: false, order: 5 },
       { name: 'areaUnit', label: 'Area Unit', type: 'dropdown', options: AREA_UNITS, required: false, order: 6 },
       { name: 'price', label: 'Price (₹)', type: 'number', placeholder: 'e.g. 9500000', required: true, order: 7 },
-      { name: 'pricePerSqft', label: 'Rate (₹/sq.ft)', type: 'number', placeholder: 'e.g. 8000', required: false, order: 8 },
+      { name: 'pricePerSqft', label: 'Rate (₹/sq.ft) — auto from price if blank', type: 'number', placeholder: 'e.g. 8000', required: false, order: 8 },
       { name: 'availableUnits', label: 'Available Units', type: 'number', placeholder: 'e.g. 20', required: true, order: 9 },
       { name: 'status', label: 'Status', type: 'dropdown', options: UNIT_STATUS, required: false, order: 10 }
     ]
@@ -315,7 +323,7 @@ const specificationFields = () => [
 
   // ---- Villa extras
   { name: 'specCompoundWall', label: 'Compound Wall', type: 'dropdown', options: ['Full Compound Wall', 'Partial Compound Wall', 'Fencing', 'Not Available'], required: false, order: 11, dependsOn: onType(VILLA) },
-  { name: 'specGarden', label: 'Garden / Landscaping', type: 'text', placeholder: 'e.g. Private landscaped garden', required: false, order: 12, dependsOn: onType(VILLA) },
+  // Private garden / pool are answered per villa in Step 4.
   { name: 'specTerrace', label: 'Terrace', type: 'text', placeholder: 'e.g. Private terrace with pergola', required: false, order: 13, dependsOn: onType(VILLA) },
   { name: 'specSolar', label: 'Solar Provision', type: 'dropdown', options: ['Solar Water Heater', 'Solar Power', 'Both', 'Not Available'], required: false, order: 14, dependsOn: onType(VILLA) },
   { name: 'specAutomation', label: 'Home Automation', type: 'dropdown', options: ['Full Home Automation', 'Partial Automation', 'Automation Ready', 'Not Available'], required: false, order: 15, dependsOn: onType(VILLA) },
@@ -326,7 +334,7 @@ const specificationFields = () => [
   { name: 'specPowerLoad', label: 'Power Load', type: 'text', placeholder: 'e.g. 1 KVA per 100 sq.ft', required: false, order: 18, dependsOn: onType(COMMERCIAL) },
   { name: 'specFireSystem', label: 'Fire System', type: 'text', placeholder: 'e.g. Addressable fire alarm + sprinklers', required: false, order: 19, dependsOn: onType(COMMERCIAL) },
   { name: 'specWashrooms', label: 'Washrooms', type: 'text', placeholder: 'e.g. Common washrooms on every floor', required: false, order: 20, dependsOn: onType(COMMERCIAL) },
-  { name: 'specAccess', label: 'Access / Loading', type: 'text', placeholder: 'e.g. Dedicated service lift and loading bay', required: false, order: 21, dependsOn: onType(COMMERCIAL) },
+  // Service lift / loading bay are Step 5 amenities.
 
   // ---- Plot / Land development specifications
   { name: 'specBoundaryWall', label: 'Boundary Wall', type: 'dropdown', options: ['Compound Wall - Full', 'Compound Wall - Partial', 'Fencing', 'Not Available'], required: false, order: 1, dependsOn: onType(PLOT) },
@@ -334,7 +342,7 @@ const specificationFields = () => [
   { name: 'specPlotWaterSupply', label: 'Water Supply', type: 'dropdown', options: ['Corporation', 'Borewell', 'Both', 'Not Available'], required: false, order: 3, dependsOn: onType(PLOT) },
   { name: 'specPlotElectrical', label: 'Electrical Infrastructure', type: 'text', placeholder: 'e.g. Underground electrical cabling', required: false, order: 4, dependsOn: onType(PLOT) },
   { name: 'specDrainage', label: 'Drainage / Sewerage', type: 'text', placeholder: 'e.g. Underground drainage system', required: false, order: 5, dependsOn: onType(PLOT) },
-  { name: 'specStreetLighting', label: 'Street Lighting', type: 'dropdown', options: ['Available', 'Not Available'], required: false, order: 6, dependsOn: onType(PLOT) },
+  // Street lighting is a yes/no Step 5 amenity.
   { name: 'specLandscaping', label: 'Landscaping / Avenue Plantation', type: 'text', placeholder: 'e.g. Avenue plantation on all roads', required: false, order: 7, dependsOn: onType(PLOT) },
 
   { name: 'specCustom', label: 'Additional Specifications', type: 'textarea', placeholder: 'Anything else worth calling out...', required: false, order: 30 }
@@ -370,10 +378,20 @@ const floorPlanFields = () => [
     order: 1,
     dependsOn: onType([...APARTMENT, ...COMMERCIAL]),
     subFields: [
-      { name: 'configName', label: 'Configuration (e.g. 2 BHK / Office Suite)', type: 'text', required: true, order: 1 },
-      { name: 'carpetArea', label: 'Carpet Area (sq.ft)', type: 'number', required: false, order: 2 },
-      { name: 'superArea', label: 'Super Built-up Area (sq.ft)', type: 'number', required: false, order: 3 },
-      { name: 'price', label: 'Starting Price (₹)', type: 'number', required: false, order: 4 },
+      // Area and price come from the matching Step 4 row, so only the layout is asked here.
+      {
+        name: 'configName',
+        label: 'Configuration (from Step 4)',
+        type: 'dropdown',
+        optionsFrom: [
+          { field: 'unitConfigurations', key: 'unitType' },
+          { field: 'commercialConfigurations', key: 'unitType' },
+          { field: 'rentalConfigurations', key: 'unitType' }
+        ],
+        optionsFromHint: 'Add units in Step 4 first',
+        required: true,
+        order: 1
+      },
       { name: 'floorPlanImage', label: 'Floor Plan Image', type: 'file', required: false, order: 5 },
       {
         name: 'roomDimensions',
@@ -398,8 +416,19 @@ const floorPlanFields = () => [
     order: 1,
     dependsOn: onType(VILLA),
     subFields: [
-      { name: 'villaType', label: 'Villa Type', type: 'pill', options: ['2 BHK', '3 BHK', '4 BHK', '5 BHK'], required: true, order: 1 },
-      { name: 'builtUpArea', label: 'Built-up Area (sq.ft)', type: 'number', required: false, order: 2 },
+      // Built-up area comes from the matching Step 4 villa row.
+      {
+        name: 'villaType',
+        label: 'Villa Type (from Step 4)',
+        type: 'dropdown',
+        optionsFrom: [
+          { field: 'villaConfigurations', key: 'villaType' },
+          { field: 'rentalConfigurations', key: 'unitType' }
+        ],
+        optionsFromHint: 'Add villas in Step 4 first',
+        required: true,
+        order: 1
+      },
       { name: 'groundFloorPlan', label: 'Ground Floor Plan', type: 'file', required: false, order: 3 },
       { name: 'firstFloorPlan', label: 'First Floor Plan', type: 'file', required: false, order: 4 },
       { name: 'sitePlan', label: 'Site Plan', type: 'file', required: false, order: 5 }
@@ -452,9 +481,8 @@ export const createBuilderSteps = () => [
     // Country -> State -> District -> City -> Locality -> Map are rendered by the
     // LocationSelector as a cascade. Per spec there is deliberately NO pincode field.
     fields: [
-      { name: 'landmark', label: 'Landmark', type: 'text', placeholder: 'e.g. Near Nallagandla Tellapur Road', required: false, order: 1 },
-      { name: 'latitude', label: 'Latitude', type: 'text', placeholder: 'e.g. 17.5024', required: false, order: 2 },
-      { name: 'longitude', label: 'Longitude', type: 'text', placeholder: 'e.g. 78.3067', required: false, order: 3 }
+      // Latitude / longitude are filled by the map pin in the LocationSelector.
+      { name: 'landmark', label: 'Landmark', type: 'text', placeholder: 'e.g. Near Nallagandla Tellapur Road', required: false, order: 1 }
     ]
   },
   {
@@ -528,7 +556,6 @@ export const createBuilderSteps = () => [
       { name: 'launchDate', label: 'Launch Date', type: 'date', required: true, order: 1, dependsOn: onStatus('New Launch') },
       { name: 'bookingOpen', label: 'Booking Open?', type: 'pill', options: ['Yes', 'No'], required: false, order: 2, dependsOn: onStatus('New Launch') },
       { name: 'launchOffer', label: 'Launch Offer', type: 'text', placeholder: 'e.g. No GST till March', required: false, order: 4, dependsOn: onStatus('New Launch') },
-      { name: 'availableInventory', label: 'Available Inventory', type: 'number', placeholder: 'e.g. 80', required: false, order: 5, dependsOn: onStatus('New Launch') },
       { name: 'expectedPossessionNL', label: 'Expected Possession', type: 'date', required: false, order: 6, dependsOn: onStatus('New Launch') },
 
       { name: 'completionPercentage', label: 'Completion (%)', type: 'slider', required: false, order: 1, dependsOn: onStatus('Under Construction') },
@@ -539,13 +566,12 @@ export const createBuilderSteps = () => [
 
       { name: 'projectCompletionConfirmed', label: 'Project Completion', type: 'pill', options: ['100%'], required: true, order: 1, dependsOn: onStatus(['Ready To Move', 'Completed']) },
       { name: 'possessionAvailable', label: 'Possession Available?', type: 'pill', options: ['Yes', 'No'], required: false, order: 2, dependsOn: onStatus(['Ready To Move', 'Completed']) },
-      { name: 'availableUnitsAtPossession', label: 'Available Units', type: 'number', placeholder: 'e.g. 12', required: false, order: 3, dependsOn: onStatus(['Ready To Move', 'Completed']) },
       { name: 'completionDocuments', label: 'Completion Documents', type: 'single_file', required: false, order: 4, dependsOn: onStatus(['Ready To Move', 'Completed']) },
 
-      // Rent / Lease availability terms, independent of construction stage.
-      { name: 'availableFrom', label: 'Available From', type: 'date', required: false, order: 10, dependsOn: onTxn(RENTAL) },
+      // Available units and "Available From" are per row in Step 4, so they aren't asked again here.
+      // Rent / Lease terms, independent of construction stage.
       { name: 'occupancyStatus', label: 'Occupancy Status', type: 'dropdown', options: ['Vacant', 'Partially Occupied', 'Occupied'], required: false, order: 11, dependsOn: onTxn(RENTAL) },
-      { name: 'leaseTerms', label: 'Lease Terms', type: 'textarea', placeholder: 'e.g. 11-month lease, 5% annual escalation, 6-month lock-in...', required: false, order: 12, dependsOn: onTxn(RENTAL) }
+      { name: 'leaseTerms', label: 'Lease Terms', type: 'textarea', placeholder: 'e.g. 11-month lease, 5% annual escalation, notice period...', required: false, order: 12, dependsOn: onTxn(RENTAL) }
     ]
   },
   {
@@ -561,7 +587,8 @@ export const createBuilderSteps = () => [
     title: 'Builder Profile',
     description: 'About the developer',
     // Builder / developer name comes from Step 1 and the company logo from the
-    // builder's account profile, so neither is asked again here.
+    // builder's account profile, so neither is asked again here. The remaining
+    // fields are prefilled from the account profile by the wizard.
     fields: [
       { name: 'builderEstablishedYear', label: 'Established Year', type: 'number', placeholder: 'e.g. 2010', required: false, order: 2 },
       { name: 'builderCompanyType', label: 'Company Type', type: 'dropdown', options: ['Private Limited', 'Public Limited', 'Partnership', 'LLP', 'Proprietorship'], required: false, order: 3 },
@@ -591,7 +618,7 @@ export const createBuilderSteps = () => [
     fields: [
       { name: 'contactPerson', label: 'Sales Contact Person', type: 'text', placeholder: 'e.g. Ramesh Kumar', required: true, order: 1 },
       { name: 'contactNumber', label: 'Mobile Number', type: 'text', placeholder: 'e.g. 9876543210', required: true, order: 2 },
-      { name: 'contactWhatsapp', label: 'WhatsApp Number', type: 'text', placeholder: 'e.g. 9876543210', required: false, order: 3 },
+      { name: 'contactWhatsapp', label: 'WhatsApp Number (leave blank if same as mobile)', type: 'text', placeholder: 'e.g. 9876543210', required: false, order: 3 },
       { name: 'contactAltNumber', label: 'Alternate Number', type: 'text', placeholder: 'e.g. 9876543211', required: false, order: 4 },
       { name: 'contactEmail', label: 'Email Address', type: 'text', placeholder: 'e.g. sales@sujayconstructions.com', required: false, order: 5 },
       { name: 'leadRouting', label: 'Lead Routing', type: 'pill', options: ['Direct to Builder', 'Platform Sales Team', 'Masked / Controlled'], required: false, order: 6 },
@@ -606,10 +633,10 @@ export const createBuilderSteps = () => [
     title: 'SEO Details',
     description: 'SEO & marketing information',
     fields: [
-      { name: 'seoTitle', label: 'SEO Title', type: 'text', placeholder: 'e.g. Sujay Global Elara - 2, 3 & 4 BHK Apartments in Nallagandla', required: false, order: 1, validation: { maxLength: 70, customErrorMessage: 'SEO title should be 70 characters or fewer' } },
+      { name: 'seoTitle', label: 'SEO Title (auto from project name if blank)', type: 'text', placeholder: 'e.g. Sujay Global Elara - 2, 3 & 4 BHK Apartments in Nallagandla', required: false, order: 1, validation: { maxLength: 70, customErrorMessage: 'SEO title should be 70 characters or fewer' } },
       { name: 'seoDescription', label: 'Meta Description', type: 'textarea', placeholder: 'e.g. Buy premium 2, 3 & 4 BHK apartments at Sujay Global Elara, Nallagandla, Hyderabad...', required: false, order: 2, validation: { maxLength: 160, customErrorMessage: 'SEO description should be 160 characters or fewer' } },
       { name: 'seoKeywords', label: 'SEO Keywords', type: 'multiselect_pill', options: ['apartments in hyderabad', 'flats in nallagandla', '3 bhk apartments', 'new projects hyderabad', 'ready to move flats', 'villas for sale', 'open plots', 'commercial space'], required: false, order: 3 },
-      { name: 'seoSlug', label: 'URL Slug', type: 'text', placeholder: 'e.g. sujay-global-elara-nallagandla-hyderabad', required: false, order: 4, validation: { maxLength: 120 } }
+      { name: 'seoSlug', label: 'URL Slug (auto if blank)', type: 'text', placeholder: 'e.g. sujay-global-elara-nallagandla-hyderabad', required: false, order: 4, validation: { maxLength: 120 } }
     ]
   },
   {

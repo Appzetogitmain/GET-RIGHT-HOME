@@ -170,7 +170,9 @@ export const mapBuilderProjectFields = (dynamicData) => {
     totalPhases: toNum(get('totalPhases')) ?? toNum(get('plotPhases')),
     openSpacePercentage: toNum(get('openSpacePercentage')),
     clubHouseSize: toNum(get('clubHouseSize')),
-    launchDate: toDate(get('launchDate')),
+    // Step 3 asks launch date only for UC / Ready projects; Pre Launch gives an
+    // expected one in Step 10 (New Launch uses the same `launchDate` key there).
+    launchDate: toDate(get('launchDate') || get('expectedLaunchDate')),
     // Possession is now asked only in Step 10 (status-specific field); the old
     // Step 1/3 `possessionDate` is still honoured for earlier submissions.
     possessionDate: toDate(
@@ -287,6 +289,18 @@ export const mapBuilderProjectFields = (dynamicData) => {
         status: toStr(u?.status)
       }))
       .filter(u => u.unitType || u.price !== undefined || u.carpetArea !== undefined);
+  }
+
+  // The rate is optional in the wizard because it follows from price and area;
+  // fill it in when the builder left it blank. Plots add a premium on top of
+  // rate x area, so take that back out before dividing.
+  if (!isRental) {
+    inventory.forEach((row) => {
+      if (row.pricePerSqft !== undefined) return;
+      const area = row.carpetArea;
+      const base = (row.price ?? 0) - (row.premium ?? 0);
+      if (area > 0 && base > 0) row.pricePerSqft = Math.round(base / area);
+    });
   }
 
   if (inventory.length) {
@@ -408,8 +422,16 @@ export const mapBuilderProjectFields = (dynamicData) => {
     ? rawKeywords.map(toStr).filter(Boolean)
     : (toStr(rawKeywords) ? toStr(rawKeywords).split(',').map(s => s.trim()).filter(Boolean) : []);
 
+  // SEO title is optional: fall back to "<project> in <locality>, <city>".
+  const autoTitle = (() => {
+    const name = toStr(get('propertyName'));
+    if (!name) return undefined;
+    const place = [toStr(get('locality')), toStr(get('city'))].filter(Boolean).join(', ');
+    return (place ? `${name} in ${place}` : name).slice(0, 70);
+  })();
+
   const seo = compact({
-    metaTitle: toStr(get('seoTitle')),
+    metaTitle: toStr(get('seoTitle')) || autoTitle,
     metaDescription: toStr(get('seoDescription'))
   });
   if (keywords.length) seo.keywords = keywords;

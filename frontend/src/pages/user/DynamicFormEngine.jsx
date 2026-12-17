@@ -6,6 +6,7 @@ import { api, hotelService } from '../../services/apiService';
 import toast from 'react-hot-toast';
 import LocationSelector from '../../components/ui/LocationSelector';
 import InlinePropertySubscribe from '../subscriptions/InlinePropertySubscribe';
+import { resolveSubFieldOptions, subFieldEmptyLabel } from '../../utils/repeaterFieldOptions';
 
 const unitFieldMapping = {
   carpetArea: 'carpetAreaUnit',
@@ -172,6 +173,28 @@ const DynamicFormEngine = () => {
     // prefill for them, so never overwrite a value the builder already picked.
     if (!parsed.transactionType && transactionType) parsed.transactionType = transactionType;
     if (!parsed.propertyType && propertyType) parsed.propertyType = propertyType;
+
+    // A builder's company details already live on their account profile, so
+    // start every new project with them instead of making the builder retype
+    // them on each listing. Only empty fields are filled; everything stays editable.
+    if (user?.role === 'builder') {
+      const bp = user.builderProfile || {};
+      const prefill = {
+        builderName: bp.companyName || user.companyName,
+        builderOfficeAddress: bp.officeAddress,
+        builderEstablishedYear: bp.establishedYear,
+        builderTotalProjects: bp.completedProjects || undefined,
+        builderAbout: bp.description,
+        contactPerson: user.name,
+        // Step 13 validates a bare 10-digit number, so drop any +91 / spaces.
+        contactNumber: String(user.phone || '').replace(/\D/g, '').slice(-10) || undefined,
+        contactEmail: user.email
+      };
+      Object.entries(prefill).forEach(([key, val]) => {
+        const empty = parsed[key] === undefined || parsed[key] === null || parsed[key] === '';
+        if (empty && val !== undefined && val !== null && val !== '') parsed[key] = String(val);
+      });
+    }
     return parsed;
   });
 
@@ -318,12 +341,23 @@ const DynamicFormEngine = () => {
     if (!template) return [];
     const nextData = { ...formData, [name]: value };
     const affected = [];
+    const allFields = template.steps.flatMap((step) => step.fields || []);
+    const sameShape = (a, b) =>
+      a.type === b.type && JSON.stringify(a.options || null) === JSON.stringify(b.options || null);
 
     template.steps.forEach((step) => {
       (step.fields || []).forEach((field) => {
         if (!field.dependsOn) return;
         if (!matchesDependsOn(field.dependsOn, formData)) return;
         if (matchesDependsOn(field.dependsOn, nextData)) return;
+        // The same question may simply move to another step for the new
+        // selection (e.g. Launch Date: Step 3 for Under Construction, Step 10 for
+        // New Launch). The answer still applies there, so don't clear it.
+        const stillAsked = allFields.some((other) =>
+          other !== field && other.name === field.name && sameShape(other, field) &&
+          matchesDependsOn(other.dependsOn, nextData)
+        );
+        if (stillAsked) return;
         if (hasValue(formData[field.name])) {
           affected.push({ label: field.label, name: field.name, step: step.stepNumber });
         }
@@ -529,6 +563,14 @@ const DynamicFormEngine = () => {
                   }
                 }
               });
+            }
+
+            // A row marked Sold can't also have units available — the two would
+            // contradict each other on the listing.
+            const availableNum = Number(item?.availableUnits);
+            if (item?.status === 'Sold' && availableNum > 0) {
+              newErrors[`${field.name}_${index}_availableUnits`] = 'Status is Sold, so Available Units must be 0';
+              if (!firstErrorField) firstErrorField = field.name;
             }
 
             ['planImageOrUrl', 'floorPlanImage'].forEach(key => {
@@ -1529,10 +1571,9 @@ const DynamicFormEngine = () => {
                       // Add dependency check
                       if (!matchesDependsOn(subF.dependsOn, item)) return null;
 
-                      // Tower dropdown options are dynamic (user-entered in Step 3), not static template options.
-                      const subFOptions = (field.name === 'unitConfigurations' && subF.name === 'towerName')
-                        ? (formData.towers || []).map(t => t.towerName).filter(Boolean)
-                        : subF.options;
+                      // `optionsFrom` sub-fields offer values typed in an earlier step
+                      // (Step 3 towers, Step 4 unit types) instead of asking again.
+                      const subFOptions = resolveSubFieldOptions(subF, formData, item[subF.name]);
 
                       if (subF.type === 'file') {
                         return (
@@ -1634,7 +1675,7 @@ const DynamicFormEngine = () => {
                               }}
                               className="border rounded-lg px-3 py-2 text-[13px] w-full outline-none focus:border-blue-500 bg-white"
                             >
-                              <option value="">{subFOptions?.length ? 'Select an option' : 'Add towers in Step 3 first'}</option>
+                              <option value="">{subFieldEmptyLabel(subF, subFOptions)}</option>
                               {subFOptions?.map(opt => (
                                 <option key={opt} value={opt}>{opt}</option>
                               ))}

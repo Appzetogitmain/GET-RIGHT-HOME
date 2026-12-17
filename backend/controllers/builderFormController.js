@@ -18,7 +18,11 @@ import {
 // v6 = duplicate fields removed: possession date (Steps 1/3 -> Step 10 only),
 // Company Name + Company Logo (Step 12), RERA certificate + master plan (Step 9),
 // Price Starting From / Launch Price (Step 10), plot layout images (Step 7).
-export const BUILDER_TEMPLATE_VERSION = 6;
+// v7 = second de-duplication pass: Step 2 lat/long (map pin fills them), Step 3
+// villaTypes / totalLayoutArea / roadNetwork and launchDate for launch statuses,
+// Step 8 area/price (linked to Step 4 rows via `optionsFrom`), Step 10 available
+// units / availableFrom, and amenity / specification / highlight overlaps.
+export const BUILDER_TEMPLATE_VERSION = 7;
 
 // The wizard is now self-describing: Step 1 collects transactionType and
 // propertyType, and later steps branch on them via `dependsOn`. So exactly one
