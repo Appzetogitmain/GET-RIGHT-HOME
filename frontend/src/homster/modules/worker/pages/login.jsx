@@ -146,6 +146,9 @@ const WorkerLogin = () => {
           navigate('/worker/signup', {
             state: { phone: phoneNumber.replace(/\D/g, ''), verificationToken: response.verificationToken }
           });
+        } else if (response.worker?.approvalStatus && response.worker.approvalStatus !== 'approved') {
+          // Waiting for (or refused) admin approval: show the status screen.
+          navigate('/worker/verification-pending', { replace: true });
         } else if (response.worker?.offlineVerificationStatus === 'pending') {
           toast('Online verification approved. Please complete office verification.', { icon: '🏢' });
           navigate('/worker/verification-pending', { replace: true });

@@ -133,13 +133,16 @@ api.interceptors.response.use(
           refreshToken
         });
 
-        const { accessToken } = response.data;
+        const { accessToken, refreshToken: newRefreshToken } = response.data;
 
         // Save new access token - Try session first, then local (update where it was found)
-        if (localStorage.getItem(access)) {
-          localStorage.setItem(access, accessToken);
-        } else {
-          sessionStorage.setItem(access, accessToken);
+        const tokenStore = localStorage.getItem(access) ? localStorage : sessionStorage;
+        tokenStore.setItem(access, accessToken);
+        // Servers that rotate the refresh token send a new one; keep it so the
+        // session keeps renewing instead of ending when the old one expires.
+        if (newRefreshToken && newRefreshToken !== refreshToken) {
+          const refreshStore = localStorage.getItem(refresh) ? localStorage : sessionStorage;
+          refreshStore.setItem(refresh, newRefreshToken);
         }
 
         // Update authorization header

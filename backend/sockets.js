@@ -36,7 +36,10 @@ export const initIO = (io) => {
     if (token) {
       try {
         const decoded = jwt.verify(token, process.env.JWT_SECRET);
-        socket.data.user = { id: String(decoded.id), role: decoded.role };
+        // Refresh tokens only work at the refresh endpoint, never as a socket login.
+        if (decoded.type !== 'refresh') {
+          socket.data.user = { id: String(decoded.id), role: decoded.role };
+        }
       } catch {
         // invalid/expired token → treat as anonymous
       }

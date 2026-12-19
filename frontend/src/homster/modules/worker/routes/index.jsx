@@ -5,7 +5,7 @@ import PageTransition from '../components/common/PageTransition';
 import BottomNav from '../components/layout/BottomNav';
 import ErrorBoundary from '../components/common/ErrorBoundary';
 import useFeatureFlags from '../../../hooks/useFeatureFlags';
-import { isOfflineVerificationPendingCached, VERIFICATION_PENDING_PATH } from '../utils/offlineVerification';
+import { isVerificationGateCached, VERIFICATION_PENDING_PATH } from '../utils/offlineVerification';
 // Removed SocketProvider import since it's now global
 
 // Redirects away from a page whose admin feature switch is OFF.
@@ -22,11 +22,12 @@ export const hasWorkerSession = () => Boolean(
   localStorage.getItem('workerAccessToken') || sessionStorage.getItem('workerAccessToken')
 );
 
-// Approved workers still waiting for office (offline) verification only get
-// the verification screen; the server also refuses them jobs and going online.
+// Workers waiting for admin approval, or approved but waiting for office
+// (offline) verification, only get the verification status screen; the server
+// also refuses them jobs and going online.
 const WorkerProtectedRoute = ({ children }) => {
   if (!hasWorkerSession()) return <Navigate to="/worker/login" replace />;
-  if (isOfflineVerificationPendingCached()) return <Navigate to={VERIFICATION_PENDING_PATH} replace />;
+  if (isVerificationGateCached()) return <Navigate to={VERIFICATION_PENDING_PATH} replace />;
   return children;
 };
 
@@ -34,9 +35,10 @@ const WorkerVerificationRoute = ({ children }) => (
   hasWorkerSession() ? children : <Navigate to="/worker/login" replace />
 );
 
-const WorkerPublicRoute = ({ children }) => (
-  hasWorkerSession() ? <Navigate to="/worker/dashboard" replace /> : children
-);
+const WorkerPublicRoute = ({ children }) => {
+  if (!hasWorkerSession()) return children;
+  return <Navigate to={isVerificationGateCached() ? VERIFICATION_PENDING_PATH : '/worker/dashboard'} replace />;
+};
 
 
 // Lazy load wrapper with error handling

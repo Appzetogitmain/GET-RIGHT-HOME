@@ -5,6 +5,7 @@ import { toast } from 'react-hot-toast';
 import { themeColors } from '../../../theme';
 import { workerAuthService } from '../../../services/authService';
 import Logo from '../../../components/common/Logo';
+import { VERIFICATION_PENDING_PATH } from '../utils/offlineVerification';
 
 import { z } from "zod";
 
@@ -157,6 +158,12 @@ const DocumentField = ({ label, preview, onPick, onRemove, uploadText }) => (
 const WorkerSignup = () => {
   const navigate = useNavigate();
   const location = useLocation();
+
+  // The server signs the new worker in on registration, so they wait for
+  // admin approval on the status screen instead of logging in again.
+  const goAfterRegistration = (response) => {
+    navigate(response?.accessToken ? VERIFICATION_PENDING_PATH : '/worker/login', { replace: true });
+  };
   const [draft] = useState(loadDraft);
   const [step, setStep] = useState('details'); // 'details' or 'otp'
   const [formData, setFormData] = useState({
@@ -233,6 +240,8 @@ const WorkerSignup = () => {
   const nameInputRef = useRef(null);
   const otpInputRefs = useRef([]);
   const referralInputRef = useRef(null);
+  const dlInputRef = useRef(null);
+  const dlUploadRef = useRef(null);
   const submittingRef = useRef(false);
 
   // Pre-fill from navigation state (Unified Flow)
@@ -384,17 +393,28 @@ const WorkerSignup = () => {
     }
 
     // DL is optional, but if provided must match valid format and document
-    if (formData.drivingLicenseNumber) {
+    const hasDlNumber = Boolean(formData.drivingLicenseNumber?.trim());
+    const focusDl = (ref) => {
+      ref.current?.focus();
+      ref.current?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    };
+    if (hasDlNumber) {
       const dlCheck = validateDrivingLicense(formData.drivingLicenseNumber);
       if (!dlCheck.isValid) {
         toast.error(dlCheck.message);
+        focusDl(dlInputRef);
         return;
       }
     }
-    if ((formData.drivingLicenseNumber && !documentPreview.dl) ||
-        (!formData.drivingLicenseNumber && documentPreview.dl)) {
-       toast.error('Please provide both DL Number and Document if you wish to add it.');
-       return;
+    if (!hasDlNumber && documentPreview.dl) {
+      toast.error('You uploaded a Driving License. Enter its number, or remove the upload to skip DL.');
+      focusDl(dlInputRef);
+      return;
+    }
+    if (hasDlNumber && !documentPreview.dl) {
+      toast.error('Upload your Driving License document, or clear the DL number to skip DL.');
+      focusDl(dlUploadRef);
+      return;
     }
     
     // Wrong referral code: flag it here, before any OTP is sent or the
@@ -456,7 +476,7 @@ const WorkerSignup = () => {
             { icon: <FiCheckCircle className="text-green-500" /> }
           );
           sessionStorage.removeItem(DRAFT_KEY);
-          navigate('/worker/login');
+          goAfterRegistration(response);
         } else {
           toast.error(response.message || 'Registration failed');
         }
@@ -554,7 +574,7 @@ const WorkerSignup = () => {
         setIsLoading(false);
         toast.success(response.message || 'Registration successful! Your account is pending admin approval.');
         sessionStorage.removeItem(DRAFT_KEY);
-        navigate('/worker/login');
+        goAfterRegistration(response);
       } else {
         setIsLoading(false);
         toast.error(response.message || 'Registration failed');
@@ -783,6 +803,7 @@ const WorkerSignup = () => {
                       <input
                         type="text"
                         name="drivingLicenseNumber"
+                        ref={dlInputRef}
                         value={formData.drivingLicenseNumber}
                         onChange={handleDlChange}
                         className={`block w-full pl-10 pr-10 py-3 border rounded-xl focus:ring-2 focus:ring-offset-2 outline-none transition-all duration-300 uppercase ${
@@ -820,7 +841,9 @@ const WorkerSignup = () => {
                       Format: 2 State Letters + 2 RTO Digits + 4 Year Digits + 7 Serial Digits (e.g., MH0420110062821 or MH-04-2011-0062821)
                     </p>
                     
-                    <DocumentField label="Driving License Upload (Optional)" uploadText="Upload DL" preview={documentPreview.dl} onPick={(e) => handleDocumentUpload(e, 'dl')} onRemove={() => removeDocument('dl')} />
+                    <div ref={dlUploadRef} tabIndex={-1} className="outline-none">
+                      <DocumentField label="Driving License Upload (Optional)" uploadText="Upload DL" preview={documentPreview.dl} onPick={(e) => handleDocumentUpload(e, 'dl')} onRemove={() => removeDocument('dl')} />
+                    </div>
                   </div>
                 );
               })()}

@@ -34,7 +34,12 @@ export const protect = async (req, res, next) => {
     }
 
     const decoded = jwt.verify(token, process.env.JWT_SECRET);
-    
+
+    // Refresh tokens are long-lived and only valid at the refresh endpoint.
+    if (decoded.type === 'refresh') {
+      return res.status(401).json({ message: 'Invalid token' });
+    }
+
     // Direct role-based lookup in 1 query instead of 5 sequential waterfalls
     let user = null;
     const { id, role } = decoded;
@@ -123,6 +128,7 @@ export const optionalProtect = async (req, res, next) => {
     }
     if (token) {
       const decoded = jwt.verify(token, process.env.JWT_SECRET);
+      if (decoded.type === 'refresh') return next();
       let user = null;
       const { id, role } = decoded;
       if (role === 'admin' || role === 'superadmin') {

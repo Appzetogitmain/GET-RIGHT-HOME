@@ -34,12 +34,31 @@ const verifyOTP = async (phone, otp) => {
   return { success: false, message: 'Invalid or expired OTP' };
 };
 const checkRateLimit = async () => true;
+// Access token: short-ish, sent on every request. Refresh token: long-lived,
+// only accepted by /refresh-token (the auth middleware refuses it), tied to the
+// worker's current loginSessionId so logout / login elsewhere revokes it.
+const ACCESS_TOKEN_TTL = '7d';
+const REFRESH_TOKEN_TTL = '60d';
 const generateTokenPair = (data) => {
-  const token = jwt.sign({ id: data.userId, role: data.role }, process.env.JWT_SECRET, { expiresIn: '7d' });
-  return { token, accessToken: token, refreshToken: token };
+  const token = jwt.sign({ id: data.userId, role: data.role }, process.env.JWT_SECRET, { expiresIn: ACCESS_TOKEN_TTL });
+  const refreshToken = jwt.sign(
+    { id: data.userId, role: data.role, type: 'refresh', loginSessionId: data.loginSessionId || null },
+    process.env.JWT_SECRET,
+    { expiresIn: REFRESH_TOKEN_TTL }
+  );
+  return { token, accessToken: token, refreshToken };
 };
 const verifyRefreshToken = (token) => {
-  try { return jwt.verify(token, process.env.JWT_SECRET); } catch { return null; }
+  try {
+    const decoded = jwt.verify(String(token), process.env.JWT_SECRET);
+    if (decoded.role !== USER_ROLES.WORKER || !decoded.id) return null;
+    // Sessions issued before refresh tokens existed stored the access token as
+    // the refresh token; accept it while it is still valid so they renew once.
+    if (decoded.type && decoded.type !== 'refresh') return null;
+    return decoded;
+  } catch {
+    return null;
+  }
 };
 // SECURITY: the verification token proves "this phone passed OTP". It used to
 // be plain base64(phone), so anyone could forge one for any number and
@@ -61,6 +80,39 @@ const sendSMSOTP = async (phone, otp) => {
 // as multi-MB base64 inside the worker document.
 const USER_ROLES = { WORKER: 'worker' };
 const WORKER_STATUS = { OFFLINE: 'offline' };
+
+/**
+ * Starts a single-device session for a worker (new session id, old push
+ * tokens cleared) and returns the tokens plus the worker summary the app caches.
+ */
+const issueWorkerSession = async (worker) => {
+  const loginSessionId = Date.now().toString();
+  await Worker.findByIdAndUpdate(worker._id, {
+    loginSessionId,
+    $set: { fcmTokens: [], fcmTokenMobile: [] }
+  });
+
+  const tokens = generateTokenPair({
+    userId: worker._id,
+    role: USER_ROLES.WORKER,
+    loginSessionId
+  });
+
+  return {
+    worker: {
+      id: worker._id,
+      name: worker.name,
+      email: worker.email,
+      phone: worker.phone,
+      status: worker.status,
+      approvalStatus: worker.approvalStatus,
+      offlineVerificationStatus: worker.offlineVerification?.status || null,
+      serviceCategories: worker.serviceCategories || [],
+      aadhar: worker.aadhar || null
+    },
+    ...tokens
+  };
+};
 
 /**
  * Send OTP for worker registration/login
@@ -111,16 +163,9 @@ const sendOTP = async (req, res) => {
       if (!worker.isActive) {
         return res.status(403).json({ success: false, message: 'Account deactivated.' });
       }
-      if (worker.approvalStatus === 'pending') {
-        return res.status(403).json({
-          success: false,
-          message: 'Your account is pending admin approval.',
-          pendingApproval: true
-        });
-      }
-      if (worker.approvalStatus === 'rejected') {
-        return res.status(403).json({ success: false, message: 'Your registration was rejected by the admin.' });
-      }
+      // Pending / rejected workers may still sign in: the app keeps them on the
+      // verification status screen, and dispatch only ever offers jobs to
+      // approved workers.
       if (worker.approvalStatus === 'suspended') {
         return res.status(403).json({ success: false, message: 'Your account has been suspended.' });
       }
@@ -193,45 +238,19 @@ const verifyLogin = async (req, res) => {
         return res.status(403).json({ success: false, message: 'Account deactivated.' });
       }
 
-      if (worker.approvalStatus === 'pending') {
-        return res.status(403).json({ success: false, message: 'Your account is pending admin approval.' });
-      }
-      if (worker.approvalStatus === 'rejected') {
-        return res.status(403).json({ success: false, message: 'Your registration was rejected by the admin.' });
-      }
+      // Pending / rejected workers get a session too; the app shows them the
+      // verification status screen instead of the dashboard.
       if (worker.approvalStatus === 'suspended') {
         return res.status(403).json({ success: false, message: 'Your account has been suspended.' });
       }
 
-      // SINGLE DEVICE LOGIN: Update Session ID & Clear OLD FCM tokens
-      const loginSessionId = Date.now().toString();
-      await Worker.findByIdAndUpdate(worker._id, {
-        loginSessionId,
-        $set: { fcmTokens: [], fcmTokenMobile: [] } // Clear all old tokens
-      });
-
-      const tokens = generateTokenPair({
-        userId: worker._id,
-        role: USER_ROLES.WORKER,
-        loginSessionId
-      });
+      const session = await issueWorkerSession(worker);
 
       return res.status(200).json({
         success: true,
         isNewUser: false,
         message: 'Login successful',
-        worker: {
-          id: worker._id,
-          name: worker.name,
-          email: worker.email,
-          phone: worker.phone,
-          status: worker.status,
-          approvalStatus: worker.approvalStatus,
-          offlineVerificationStatus: worker.offlineVerification?.status || null,
-          serviceCategories: worker.serviceCategories || [],
-          aadhar: worker.aadhar || null
-        },
-        ...tokens
+        ...session
       });
 
     } else {
@@ -407,18 +426,14 @@ const register = async (req, res) => {
       }).catch((error) => console.error('Worker referral notification failed:', error));
     }
 
+    // Sign the worker in right away, so they wait for approval inside the app
+    // instead of being sent back to the login screen.
+    const session = await issueWorkerSession(worker);
+
     res.status(201).json({
       success: true,
       message: 'Registration successful! Your account is pending admin approval. We will notify you once approved.',
-      worker: {
-        id: worker._id,
-        name: worker.name,
-        email: worker.email,
-        phone: worker.phone,
-        status: worker.status,
-        approvalStatus: worker.approvalStatus,
-        aadhar: worker.aadhar || null
-      }
+      ...session
     });
   } catch (error) {
     console.error('Worker registration error:', error);
@@ -467,43 +482,16 @@ const login = async (req, res) => {
       return res.status(403).json({ success: false, message: 'Account deactivated.' });
     }
 
-    if (worker.approvalStatus === 'pending') {
-      return res.status(403).json({ success: false, message: 'Your account is pending admin approval.' });
-    }
-    if (worker.approvalStatus === 'rejected') {
-      return res.status(403).json({ success: false, message: 'Your registration was rejected by the admin.' });
-    }
     if (worker.approvalStatus === 'suspended') {
       return res.status(403).json({ success: false, message: 'Your account has been suspended.' });
     }
 
-    const loginSessionId = Date.now().toString();
-    await Worker.findByIdAndUpdate(worker._id, {
-      loginSessionId,
-      $set: { fcmTokens: [], fcmTokenMobile: [] } // Clear all old tokens
-    });
-
-    const tokens = generateTokenPair({
-      userId: worker._id,
-      role: USER_ROLES.WORKER,
-      loginSessionId
-    });
+    const session = await issueWorkerSession(worker);
 
     res.status(200).json({
       success: true,
       message: 'Login successful',
-      worker: {
-        id: worker._id,
-        name: worker.name,
-        email: worker.email,
-        phone: worker.phone,
-        status: worker.status,
-        approvalStatus: worker.approvalStatus,
-        offlineVerificationStatus: worker.offlineVerification?.status || null,
-        serviceCategories: worker.serviceCategories || [],
-        aadhar: worker.aadhar || null
-      },
-      ...tokens
+      ...session
     });
   } catch (error) {
     console.error('Login error:', error);
@@ -567,10 +555,10 @@ const refreshToken = async (req, res) => {
       });
     }
 
-    // Check if worker exists
-    const worker = await Worker.findById(decoded.userId).select(WORKER_LIGHT);
+    // Check if worker exists (tokens carry the worker id as `id`)
+    const worker = await Worker.findById(decoded.id).select('isActive approvalStatus loginSessionId');
     if (!worker) {
-      return res.status(404).json({
+      return res.status(401).json({
         success: false,
         message: 'Worker not found'
       });
@@ -583,10 +571,17 @@ const refreshToken = async (req, res) => {
         message: 'Account is not active'
       });
     }
+    if (worker.approvalStatus === 'suspended') {
+      return res.status(403).json({ success: false, message: 'Your account has been suspended.' });
+    }
 
-    // Verify Session ID
-    if (decoded.loginSessionId !== worker.loginSessionId) {
+    // Verify Session ID: a newer login elsewhere or a logout revokes this token.
+    // Legacy tokens (issued before refresh tokens) carry no session id.
+    if (decoded.type === 'refresh' && decoded.loginSessionId !== worker.loginSessionId) {
       return res.status(401).json({ success: false, message: 'LoggedIn on another device.' });
+    }
+    if (!decoded.type && !worker.loginSessionId) {
+      return res.status(401).json({ success: false, message: 'Session ended. Please log in again.' });
     }
 
     // Generate new token pair

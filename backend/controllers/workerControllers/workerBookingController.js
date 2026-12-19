@@ -1298,7 +1298,15 @@ const respondToJob = async (req, res) => {
     }
 
     if (status === 'ACCEPTED') {
-      const acceptingWorker = await Worker.findById(workerId).select('name bookingModes offlineVerification.status').lean();
+      const acceptingWorker = await Worker.findById(workerId).select('name bookingModes approvalStatus offlineVerification.status').lean();
+      // Unapproved workers are signed in (they wait on the status screen) but must never take jobs.
+      if (acceptingWorker && acceptingWorker.approvalStatus !== 'approved') {
+        return res.status(403).json({
+          success: false,
+          code: 'APPROVAL_PENDING',
+          message: 'Your account is not approved yet. You can accept jobs once the admin approves it.'
+        });
+      }
       if (acceptingWorker?.offlineVerification?.status === 'pending') {
         return res.status(403).json({
           success: false,

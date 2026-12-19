@@ -197,6 +197,9 @@ export const workerAuthService = {
       localStorage.setItem('workerRefreshToken', response.data.refreshToken);
       localStorage.setItem('workerData', JSON.stringify(response.data.worker));
       notifyFlutterLogin(response.data);
+      // Signed in straight after registration: register for push so the
+      // approval notification reaches this device.
+      registerFCMToken('worker', true).catch(console.error);
     }
     return response.data;
   },

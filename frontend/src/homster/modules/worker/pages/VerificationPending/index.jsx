@@ -1,18 +1,29 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'react-hot-toast';
 import {
   FiCheckCircle, FiClock, FiMapPin, FiPhone, FiNavigation, FiFileText,
-  FiRefreshCw, FiLogOut, FiHeadphones, FiUser, FiInfo
+  FiRefreshCw, FiLogOut, FiHeadphones, FiUser, FiInfo, FiXCircle
 } from 'react-icons/fi';
 import workerService from '../../../../services/workerService';
 import { workerAuthService } from '../../../../services/authService';
 import Logo from '../../../../components/common/Logo';
 import LogoLoader from '../../../../components/common/LogoLoader';
-import { setCachedOfflineVerificationStatus } from '../../utils/offlineVerification';
+import { setCachedVerificationState } from '../../utils/offlineVerification';
 
 const BRAND = '#347989';
-const POLL_MS = 30000;
+const POLL_MS = 15000;
+
+// Which wait the worker is in:
+//   approval → registration submitted, admin has not reviewed it yet
+//   blocked  → admin rejected (or suspended) the registration
+//   office   → admin approved online, office (offline) verification pending
+const stageOf = (d) => {
+  if (!d) return null;
+  if (d.approvalStatus === 'pending') return 'approval';
+  if (d.approvalStatus !== 'approved') return 'blocked';
+  return 'office';
+};
 
 const directionsUrl = (office) => {
   if (office.mapUrl) return office.mapUrl;
@@ -47,6 +58,7 @@ const VerificationPending = () => {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const stageRef = useRef(null);
 
   const load = useCallback(async ({ manual = false } = {}) => {
     if (manual) setRefreshing(true);
@@ -54,14 +66,24 @@ const VerificationPending = () => {
       const res = await workerService.getVerificationStatus();
       if (!res?.success) throw new Error(res?.message || 'Failed');
       const d = res.data;
-      setCachedOfflineVerificationStatus(d.offlineVerification?.status);
+      setCachedVerificationState({
+        approvalStatus: d.approvalStatus,
+        offlineVerificationStatus: d.offlineVerification?.status
+      });
       if (d.fullyVerified) {
         toast.success('Your account is fully verified! You can now receive jobs.');
         navigate('/worker/dashboard', { replace: true });
         return;
       }
+      const stage = stageOf(d);
+      if (stageRef.current === 'approval' && stage === 'office') {
+        toast.success('Admin approved your registration! Please complete office verification.');
+      }
+      stageRef.current = stage;
       setData(d);
-      if (manual) toast('Office verification is still pending', { icon: '⏳' });
+      if (manual) {
+        toast(stage === 'approval' ? 'Admin approval is still pending' : stage === 'office' ? 'Office verification is still pending' : 'Status updated', { icon: '⏳' });
+      }
     } catch (err) {
       if (manual || !data) toast.error(err.response?.data?.message || 'Could not load verification status');
     } finally {
@@ -91,6 +113,30 @@ const VerificationPending = () => {
 
   const offices = data?.offices || [];
   const docs = data?.requiredDocuments || [];
+  const stage = stageOf(data) || 'approval';
+
+  const hero = {
+    approval: {
+      icon: <FiClock className="w-7 h-7 text-amber-500" />,
+      bg: 'bg-amber-50',
+      title: 'Waiting for Admin Approval',
+      text: 'Your registration has been submitted. Our team is reviewing your details and documents. This page updates automatically once the admin approves your account.'
+    },
+    blocked: {
+      icon: <FiXCircle className="w-7 h-7 text-rose-500" />,
+      bg: 'bg-rose-50',
+      title: data?.approvalStatus === 'suspended' ? 'Account Suspended' : 'Registration Not Approved',
+      text: data?.approvalStatus === 'suspended'
+        ? 'Your account has been suspended by the admin. Please contact support for help.'
+        : 'Your registration was not approved by the admin. Please contact support to know more.'
+    },
+    office: {
+      icon: <FiClock className="w-7 h-7 text-amber-500" />,
+      bg: 'bg-amber-50',
+      title: 'Pending Office Verification',
+      text: data?.instructions || 'Your online verification is approved. Please visit our office with your original documents to complete verification.'
+    }
+  }[stage];
 
   return (
     <div className="min-h-[100dvh] bg-gray-50 pb-10">
@@ -108,23 +154,34 @@ const VerificationPending = () => {
       <div className="max-w-md mx-auto px-4 pt-5 space-y-4">
         {/* Status hero */}
         <div className="bg-white rounded-2xl p-5 shadow-sm border border-gray-100 text-center">
-          <div className="w-14 h-14 mx-auto rounded-full bg-amber-50 flex items-center justify-center mb-3">
-            <FiClock className="w-7 h-7 text-amber-500" />
+          <div className={`w-14 h-14 mx-auto rounded-full ${hero.bg} flex items-center justify-center mb-3`}>
+            {hero.icon}
           </div>
-          <h1 className="text-lg font-extrabold text-gray-900">Pending Office Verification</h1>
-          <p className="text-sm text-gray-600 mt-1.5 leading-relaxed">
-            {data?.instructions || 'Your online verification is approved. Please visit our office with your original documents to complete verification.'}
-          </p>
+          <h1 className="text-lg font-extrabold text-gray-900">{hero.title}</h1>
+          <p className="text-sm text-gray-600 mt-1.5 leading-relaxed">{hero.text}</p>
         </div>
 
         {/* Progress */}
         <div className="bg-white rounded-2xl p-5 shadow-sm border border-gray-100">
           <Step done title="Registration submitted" subtitle="Your details and documents were uploaded" />
-          <Step done title="Online verification approved" subtitle="Admin has approved your uploaded documents" />
-          <Step active title="Office (offline) verification" subtitle="Visit the office below with your original documents" />
+          {stage === 'office' ? (
+            <Step done title="Online verification approved" subtitle="Admin has approved your uploaded documents" />
+          ) : (
+            <Step
+              active={stage === 'approval'}
+              title={stage === 'blocked' ? 'Online verification not approved' : 'Online verification (admin approval)'}
+              subtitle={stage === 'blocked' ? 'Please contact support' : 'Admin is reviewing your uploaded documents'}
+            />
+          )}
+          <Step
+            active={stage === 'office'}
+            title="Office (offline) verification"
+            subtitle={stage === 'office' ? 'Visit the office below with your original documents' : 'After admin approval, visit our office with your original documents'}
+          />
           <Step isLast title="Start receiving jobs" subtitle="Your account becomes fully active after office verification" />
         </div>
 
+        {stage === 'office' && (<>
         {/* Offices */}
         <div className="space-y-3">
           <h2 className="text-sm font-bold text-gray-800 px-1 flex items-center gap-2">
@@ -205,6 +262,8 @@ const VerificationPending = () => {
             </ul>
           </div>
         )}
+
+        </>)}
 
         <button
           onClick={() => load({ manual: true })}
