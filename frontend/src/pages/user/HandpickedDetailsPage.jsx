@@ -108,6 +108,7 @@ const HandpickedDetailsPage = () => {
   const [property, setProperty] = useState(null);
   const [loading, setLoading] = useState(true);
   const [isSaved, setIsSaved] = useState(false);
+  const [headerSearchQuery, setHeaderSearchQuery] = useState('');
   const [revealedNumber, setRevealedNumber] = useState(null);
   const [revealLoading, setRevealLoading] = useState(false);
 
@@ -213,8 +214,13 @@ const HandpickedDetailsPage = () => {
 
   useEffect(() => {
     loadHandpickedDetails();
-    checkIfSaved();
   }, [id]);
+
+  useEffect(() => {
+    if (property?._id || id) {
+      checkIfSaved(property?._id || id);
+    }
+  }, [property?._id, id]);
 
   // Robust iOS/Mobile Background Scroll Lock
   useEffect(() => {
@@ -454,10 +460,10 @@ const HandpickedDetailsPage = () => {
     }
   }, [property, resolvedBuilderId, id]);
 
-  const checkIfSaved = async () => {
+  const checkIfSaved = async (targetId = property?._id || id) => {
     try {
       const userStr = localStorage.getItem('user');
-      if (!userStr) return;
+      if (!userStr || !targetId) return;
       const res = await userService.getSavedPlaces();
       if (res) {
         const list = [
@@ -465,7 +471,7 @@ const HandpickedDetailsPage = () => {
           ...(res.savedProjects || []),
           ...(res.savedHotels || [])
         ];
-        const saved = list.some(item => (typeof item === 'object' ? (item._id || item.id) : item) === id);
+        const saved = list.some(item => String(typeof item === 'object' ? (item._id || item.id) : item) === String(targetId));
         setIsSaved(saved);
       }
     } catch (e) {
@@ -480,12 +486,19 @@ const HandpickedDetailsPage = () => {
         toast.error("Please login to save properties");
         return;
       }
-      const res = await userService.toggleSavedPlace(id, 'project');
+      const targetId = property?._id || id;
+      await userService.toggleSavedPlace(targetId, 'project');
       setIsSaved(!isSaved);
       toast.success(isSaved ? "Removed from saved" : "Saved to your profile!");
     } catch (e) {
       toast.error("Failed to update saved status");
     }
+  };
+
+  const handleHeaderSearch = (e) => {
+    e.preventDefault();
+    const q = headerSearchQuery.trim();
+    navigate(q ? `/search?search=${encodeURIComponent(q)}` : '/search');
   };
 
   const handleRevealContact = async () => {
@@ -1008,16 +1021,27 @@ const HandpickedDetailsPage = () => {
             <ArrowLeft className="w-5 h-5 md:w-6 md:h-6" />
           </button>
 
-          <div className="flex-1 hidden sm:flex items-center bg-white rounded-full px-4 py-2 md:py-3 shadow-md gap-2">
-            <Search className="w-4 h-4 text-slate-400" />
-            <input type="text" disabled placeholder="Search City/Locality/Project" className="bg-transparent border-none outline-none w-full text-sm text-slate-500" />
-          </div>
+          <form
+            onSubmit={handleHeaderSearch}
+            className="flex-1 hidden sm:flex items-center bg-white rounded-full px-4 py-2 md:py-3 shadow-md gap-2"
+          >
+            <button type="submit" aria-label="Search" className="text-slate-400 hover:text-slate-700 transition-colors shrink-0">
+              <Search className="w-4 h-4" />
+            </button>
+            <input
+              type="text"
+              value={headerSearchQuery}
+              onChange={(e) => setHeaderSearchQuery(e.target.value)}
+              placeholder="Search City/Locality/Project"
+              className="bg-transparent border-none outline-none w-full text-sm text-slate-800 placeholder:text-slate-400"
+            />
+          </form>
 
           <div className="flex items-center space-x-2 shrink-0">
             <button
               onClick={handleSaveToggle}
-              className={`p-2 md:p-3 bg-white rounded-full transition-all shadow-md ${isSaved ? 'text-slate-500' : 'text-slate-700'
-                }`}
+              aria-label={isSaved ? 'Remove from saved' : 'Save property'}
+              className={`p-2 md:p-3 bg-white rounded-full transition-all shadow-md ${isSaved ? 'text-red-500' : 'text-slate-700 hover:text-red-500'}`}
             >
               <Heart className={`w-5 h-5 md:w-6 md:h-6 ${isSaved ? 'fill-current' : ''}`} />
             </button>

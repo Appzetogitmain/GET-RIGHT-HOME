@@ -94,7 +94,7 @@ export const getAdminFeaturedProperties = async (req, res) => {
 export const updateFeaturedProperty = async (req, res) => {
   try {
     const { id } = req.params;
-    const { isFeatured, planId, durationDays, adminNotes } = req.body;
+    const { isFeatured, planId, durationDays, adminNotes, bannerImage } = req.body;
 
     let project = await Project.findById(id);
     let isPropertyModel = false;
@@ -121,6 +121,9 @@ export const updateFeaturedProperty = async (req, res) => {
     project.featuredDetails.planId = planId || null;
     project.featuredDetails.planName = planName;
     project.featuredDetails.adminNotes = adminNotes || '';
+    if (bannerImage !== undefined) {
+      project.featuredDetails.bannerImage = typeof bannerImage === 'string' ? bannerImage.trim() : '';
+    }
 
     if (isFeatured) {
       project.featuredDetails.startDate = new Date();

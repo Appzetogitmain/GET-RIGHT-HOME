@@ -134,6 +134,7 @@ const AdminPropertyCard = ({ property, index, theme }) => {
                         {(() => {
                             const dynImages = property.dynamicData?.photos || property.dynamicData?.images || property.dynamicData?.propertyImages || [];
                             const candidates = [
+                                property.featuredDetails?.bannerImage,
                                 property.coverImage,
                                 ...(Array.isArray(property.images) ? property.images : []),
                                 ...(Array.isArray(property.propertyImages) ? property.propertyImages : []),

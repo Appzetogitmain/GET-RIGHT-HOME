@@ -4,8 +4,8 @@ import { Autocomplete, useJsApiLoader } from '@react-google-maps/api';
 import { GOOGLE_MAPS_SCRIPT_ID, GOOGLE_MAPS_LIBRARIES, GOOGLE_MAPS_API_KEY } from '../../config/googleMaps';
 
 /**
- * CityDropdown — Hero Section location picker
- *
+ * CityDropdown — Hero Section l ocation picker
+ *cd
  * Free-text location search (Google Places), NOT tied to the admin
  * Location Manager. A property's real location is whatever address the
  * lister set when creating it — search has to be able to match ANY of

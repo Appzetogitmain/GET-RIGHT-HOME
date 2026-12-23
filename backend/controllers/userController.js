@@ -1,6 +1,8 @@
 import User from '../models/User.js';
 import Partner from '../models/Partner.js';
 import Cart from '../models/Cart.js';
+import Project from '../models/Project.js';
+import Property from '../models/Property.js';
 import bcrypt from 'bcryptjs';
 import Admin from '../models/Admin.js';
 import { createNotification } from './notificationControllers/notificationController.js';
@@ -266,20 +268,48 @@ export const toggleSavedPlace = async (req, res) => {
       return res.status(403).json({ message: 'Only standard users can save properties' });
     }
 
+    if (!id) {
+      return res.status(400).json({ message: 'Listing ID is required' });
+    }
+
+    let resolvedId = String(id).trim();
+    let resolvedType = type === 'project' ? 'project' : 'property';
+
+    if (!mongoose.Types.ObjectId.isValid(resolvedId)) {
+      const [projDoc, propDoc] = await Promise.all([
+        Project.findOne({ slug: resolvedId }).select('_id').lean(),
+        Property.findOne({ slug: resolvedId }).select('_id').lean(),
+      ]);
+      const matched = projDoc || propDoc;
+      if (!matched) {
+        return res.status(404).json({ message: 'Listing not found' });
+      }
+      resolvedId = String(matched._id);
+      resolvedType = projDoc ? 'project' : 'property';
+    } else if (resolvedType === 'project') {
+      // Handpicked /Project detail pages can display either Project or Property docs;
+      // store in the matching array so populate() in getSavedPlaces resolves it.
+      const inProject = await Project.exists({ _id: resolvedId });
+      if (!inProject) {
+        const inProperty = await Property.exists({ _id: resolvedId });
+        if (inProperty) resolvedType = 'property';
+      }
+    }
+
     let isSaved = false;
-    if (type === 'project') {
-      isSaved = user.savedProjects.some(pid => pid.toString() === id);
+    if (resolvedType === 'project') {
+      isSaved = user.savedProjects.some(pid => pid.toString() === resolvedId);
       if (isSaved) {
-        user.savedProjects = user.savedProjects.filter(pid => pid.toString() !== id);
+        user.savedProjects = user.savedProjects.filter(pid => pid.toString() !== resolvedId);
       } else {
-        user.savedProjects.push(id);
+        user.savedProjects.push(resolvedId);
       }
     } else {
-      isSaved = user.savedProperties.some(pid => pid.toString() === id);
+      isSaved = user.savedProperties.some(pid => pid.toString() === resolvedId);
       if (isSaved) {
-        user.savedProperties = user.savedProperties.filter(pid => pid.toString() !== id);
+        user.savedProperties = user.savedProperties.filter(pid => pid.toString() !== resolvedId);
       } else {
-        user.savedProperties.push(id);
+        user.savedProperties.push(resolvedId);
       }
     }
 

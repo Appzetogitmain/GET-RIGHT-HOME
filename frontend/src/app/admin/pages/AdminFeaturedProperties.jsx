@@ -4,7 +4,7 @@ import React, { useState, useEffect } from 'react';
 // an owner/user and fail with 403.
 import { axiosInstance as api } from '../store/adminStore';
 import toast from 'react-hot-toast';
-import { Search, Star, Crown, Clock, X, Plus, Edit, Trash2 } from 'lucide-react';
+import { Search, Star, Crown, Clock, X, Plus, Edit, Trash2, Upload, Image as ImageIcon, Loader2 } from 'lucide-react';
 
 const AdminFeaturedProperties = () => {
   const [activeTab, setActiveTab] = useState('properties'); // 'properties' | 'plans'
@@ -28,6 +28,8 @@ const AdminFeaturedProperties = () => {
   const [selectedPlanId, setSelectedPlanId] = useState('None');
   const [durationDays, setDurationDays] = useState('');
   const [adminNotes, setAdminNotes] = useState('');
+  const [bannerImage, setBannerImage] = useState('');
+  const [uploadingBanner, setUploadingBanner] = useState(false);
 
   // Pagination State
   const [currentPage, setCurrentPage] = useState(1);
@@ -91,16 +93,49 @@ const AdminFeaturedProperties = () => {
     setSelectedPlanId(property.featuredDetails?.planId?._id || property.featuredDetails?.planId || (property.featuredDetails?.isFeatured ? 'Standard' : 'None'));
     setDurationDays(property.featuredDetails?.durationDays || '');
     setAdminNotes(property.featuredDetails?.adminNotes || '');
+    setBannerImage(property.featuredDetails?.bannerImage || '');
     setIsPropModalOpen(true);
   };
 
+  const handleBannerUpload = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    const formData = new FormData();
+    formData.append('image', file);
+
+    try {
+      setUploadingBanner(true);
+      const res = await api.post('/banners/upload', formData, {
+        headers: { 'Content-Type': 'multipart/form-data' }
+      });
+      if (res.data?.success && res.data?.url) {
+        setBannerImage(res.data.url);
+        toast.success('Handpicked banner uploaded!');
+      } else {
+        toast.error('Failed to upload banner');
+      }
+    } catch (err) {
+      console.error('Banner upload error:', err);
+      toast.error(err.response?.data?.message || 'Banner upload failed');
+    } finally {
+      setUploadingBanner(false);
+    }
+  };
+
   const handleSaveFeatured = async () => {
+    if (uploadingBanner) {
+      toast.error('Please wait for banner upload to finish');
+      return;
+    }
     try {
       const payload = {
         isFeatured: selectedPlanId !== 'None',
         planId: (selectedPlanId !== 'None' && selectedPlanId !== 'Standard') ? selectedPlanId : null,
         durationDays: durationDays ? parseInt(durationDays) : null,
-        adminNotes: adminNotes
+        adminNotes: adminNotes,
+        bannerImage: bannerImage || ''
       };
 
       const res = await api.put(`/admin/featured-projects/${selectedProperty._id}`, payload);
@@ -230,8 +265,30 @@ const AdminFeaturedProperties = () => {
                   ) : projects.map(p => (
                     <tr key={p._id} className="hover:bg-slate-50">
                       <td className="p-4">
-                        <p className="font-bold text-slate-800 truncate max-w-[200px]">{p.projectName || p.propertyName}</p>
-                        <p className="text-xs text-slate-500">{p.projectType || p.propertyType}</p>
+                        <div className="flex items-center gap-3">
+                          {(p.featuredDetails?.bannerImage || p.coverImage || p.propertyImages?.[0]) ? (
+                            <img
+                              src={p.featuredDetails?.bannerImage || p.coverImage || p.propertyImages?.[0]}
+                              alt={p.projectName || p.propertyName}
+                              className="w-11 h-11 rounded-lg object-cover border border-slate-200 shrink-0 bg-slate-100"
+                            />
+                          ) : (
+                            <div className="w-11 h-11 rounded-lg border border-slate-200 bg-slate-50 flex items-center justify-center text-slate-400 shrink-0">
+                              <ImageIcon size={16} />
+                            </div>
+                          )}
+                          <div className="min-w-0">
+                            <p className="font-bold text-slate-800 truncate max-w-[200px]">{p.projectName || p.propertyName}</p>
+                            <div className="flex items-center gap-2 mt-0.5">
+                              <span className="text-xs text-slate-500">{p.projectType || p.propertyType}</span>
+                              {p.featuredDetails?.bannerImage && (
+                                <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-blue-50 text-blue-600 border border-blue-100">
+                                  Custom Banner
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        </div>
                       </td>
                       <td className="p-4">
                         <p className="text-xs font-bold text-slate-800">
@@ -331,15 +388,15 @@ const AdminFeaturedProperties = () => {
       {/* Property Tag Modal */}
       {isPropModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4">
-          <div className="bg-white rounded-2xl shadow-xl w-full max-w-lg overflow-hidden animate-in zoom-in-95 duration-200">
-            <div className="p-5 border-b border-slate-100 flex justify-between items-center">
+          <div className="bg-white rounded-2xl shadow-xl w-full max-w-lg max-h-[90vh] flex flex-col overflow-hidden animate-in zoom-in-95 duration-200">
+            <div className="p-5 border-b border-slate-100 flex justify-between items-center shrink-0">
               <div>
                 <h3 className="text-lg font-bold text-slate-800">Make Handpicked</h3>
                 <p className="text-xs text-slate-500">{selectedProperty?.projectName || selectedProperty?.propertyName}</p>
               </div>
               <button onClick={() => setIsPropModalOpen(false)} className="text-slate-400 hover:text-slate-600"><X size={20} /></button>
             </div>
-            <div className="p-5 space-y-5">
+            <div className="p-5 space-y-5 overflow-y-auto flex-1">
               <div>
                 <label className="text-xs font-bold text-slate-500 uppercase block mb-2">Choose a tier (any option except Remove makes it Handpicked)</label>
                 <div className="grid grid-cols-2 gap-3">
@@ -368,6 +425,84 @@ const AdminFeaturedProperties = () => {
               </div>
               {selectedPlanId !== 'None' && (
                 <>
+                  {/* Handpicked Banner Image (Home Page Card) */}
+                  <div>
+                    <div className="flex items-center justify-between mb-2">
+                      <label className="text-xs font-bold text-slate-500 uppercase">
+                        Home Card Banner (Optional)
+                      </label>
+                      {bannerImage && (
+                        <button
+                          type="button"
+                          onClick={() => setBannerImage('')}
+                          className="text-xs font-bold text-red-600 hover:underline"
+                        >
+                          Reset to Default Photo
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="border-2 border-dashed border-slate-200 rounded-xl p-3 bg-slate-50/70 space-y-3">
+                      {bannerImage ? (
+                        <div className="relative rounded-lg overflow-hidden border border-slate-200 bg-white">
+                          <img
+                            src={bannerImage}
+                            alt="Handpicked Banner Preview"
+                            className="w-full h-36 object-contain bg-slate-100"
+                          />
+                        </div>
+                      ) : (
+                        <p className="text-xs text-slate-500 text-center py-2">
+                          Currently using property&apos;s default 1st photo. Upload a custom banner or pick one below.
+                        </p>
+                      )}
+
+                      <div className="flex items-center gap-2">
+                        <label className="flex-1 flex items-center justify-center gap-2 px-3 py-2 rounded-lg bg-white border border-slate-200 hover:border-blue-400 text-xs font-bold text-slate-700 cursor-pointer transition-colors">
+                          {uploadingBanner ? (
+                            <>
+                              <Loader2 size={14} className="animate-spin text-blue-600" />
+                              <span>Uploading...</span>
+                            </>
+                          ) : (
+                            <>
+                              <Upload size={14} className="text-blue-600" />
+                              <span>{bannerImage ? 'Change Banner Image' : 'Upload Custom Banner'}</span>
+                            </>
+                          )}
+                          <input
+                            type="file"
+                            accept="image/*"
+                            onChange={handleBannerUpload}
+                            disabled={uploadingBanner}
+                            className="hidden"
+                          />
+                        </label>
+                      </div>
+
+                      {Array.isArray(selectedProperty?.propertyImages) && selectedProperty.propertyImages.length > 0 && (
+                        <div>
+                          <p className="text-[11px] font-semibold text-slate-500 mb-1.5">Or pick from property photos:</p>
+                          <div className="flex gap-2 overflow-x-auto pb-1">
+                            {selectedProperty.propertyImages
+                              .filter((u) => typeof u === 'string' && u.trim() && !/\.(mp4|webm|ogg|mov)(\?.*)?$/i.test(u) && !u.includes('youtube.com') && !u.includes('youtu.be'))
+                              .slice(0, 8)
+                              .map((imgUrl, i) => (
+                                <button
+                                  key={i}
+                                  type="button"
+                                  onClick={() => setBannerImage(imgUrl)}
+                                  className={`relative w-14 h-12 rounded-lg overflow-hidden border-2 shrink-0 transition-all ${bannerImage === imgUrl ? 'border-blue-600 ring-2 ring-blue-500/30' : 'border-slate-200 hover:border-slate-400'}`}
+                                >
+                                  <img src={imgUrl} alt={`Option ${i + 1}`} className="w-full h-full object-cover" />
+                                </button>
+                              ))}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
                   <div>
                     <label className="text-xs font-bold text-slate-500 uppercase block mb-2">Duration (Days)</label>
                     <input type="number" placeholder="Leave empty for infinite" value={durationDays} onChange={e => setDurationDays(e.target.value)} className="w-full px-4 py-2 rounded-xl border border-slate-200 text-sm focus:ring-2 focus:ring-blue-500 outline-none"/>
@@ -379,9 +514,9 @@ const AdminFeaturedProperties = () => {
                 </>
               )}
             </div>
-            <div className="p-5 border-t border-slate-100 flex justify-end gap-3 bg-slate-50">
+            <div className="p-5 border-t border-slate-100 flex justify-end gap-3 bg-slate-50 shrink-0">
               <button onClick={() => setIsPropModalOpen(false)} className="px-5 py-2 rounded-xl text-slate-600 font-bold hover:bg-slate-200">Cancel</button>
-              <button onClick={handleSaveFeatured} className="px-5 py-2 rounded-xl bg-blue-600 text-white font-bold hover:bg-blue-700">Save Handpicked</button>
+              <button onClick={handleSaveFeatured} disabled={uploadingBanner} className="px-5 py-2 rounded-xl bg-blue-600 text-white font-bold hover:bg-blue-700 disabled:opacity-60">Save Handpicked</button>
             </div>
           </div>
         </div>

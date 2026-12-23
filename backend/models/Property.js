@@ -389,7 +389,8 @@ const propertySchema = new mongoose.Schema({
     durationDays: { type: Number },
     status: { type: String, enum: ['active', 'paused', 'expired'], default: 'active' },
     pausedAt: { type: Date },
-    adminNotes: { type: String }
+    adminNotes: { type: String },
+    bannerImage: { type: String, default: '' }
   },
 
   // Admin-picked "Featured Properties" home-screen carousel. Separate from
