@@ -2,8 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import { Info } from 'lucide-react';
-
-const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000';
+import { API_BASE_URL } from '../../config/apiConfig';
 
 const DemandInCitySection = ({ city, themeColor = 'emerald' }) => {
     const navigate = useNavigate();
@@ -39,7 +38,7 @@ const DemandInCitySection = ({ city, themeColor = 'emerald' }) => {
             if (!city) return;
             setLoading(true);
             try {
-                const res = await axios.get(`${API_URL}/api/public/insights/demand/${city}`);
+                const res = await axios.get(`${API_BASE_URL}/public/insights/demand/${city}`);
                 if (res.data.success) {
                     setDemandData(res.data.demandData);
                 }

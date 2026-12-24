@@ -487,7 +487,9 @@ export const getAllUsers = async (req, res) => {
       query.$or = [
         { name: { $regex: search, $options: 'i' } },
         { email: { $regex: search, $options: 'i' } },
-        { phone: { $regex: search, $options: 'i' } }
+        { phone: { $regex: search, $options: 'i' } },
+        { 'address.city': { $regex: search, $options: 'i' } },
+        { 'address.state': { $regex: search, $options: 'i' } }
       ];
     }
 
@@ -521,7 +523,7 @@ export const getAllUsers = async (req, res) => {
     const [total, users] = await Promise.all([
       User.countDocuments(query),
       User.find(query)
-        .select('name email phone role isBlocked createdAt profileImage isRecommendedBroker builderProfile.approvalStatus')
+        .select('name email phone role isBlocked createdAt profileImage isRecommendedBroker builderProfile.approvalStatus address addresses officeAddress')
         .sort({ createdAt: -1 })
         .skip(skip)
         .limit(limit)
@@ -607,7 +609,9 @@ export const getAllPartners = async (req, res) => {
       query.$or = [
         { name: { $regex: search, $options: 'i' } },
         { email: { $regex: search, $options: 'i' } },
-        { phone: { $regex: search, $options: 'i' } }
+        { phone: { $regex: search, $options: 'i' } },
+        { 'address.city': { $regex: search, $options: 'i' } },
+        { 'address.state': { $regex: search, $options: 'i' } }
       ];
     }
 
