@@ -9,8 +9,7 @@ import {
 import AdminPropertiesSection from '../../components/user/AdminPropertiesSection';
 import PopularBuilders from '../../components/user/PopularBuilders';
 import PopularToolsSection from '../../components/user/PopularToolsSection';
-
-const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
+import { API_BASE_URL as API_URL } from '../../config/apiConfig';
 
 const LocalityDetail = () => {
     const { city: routeCity, locality } = useParams();

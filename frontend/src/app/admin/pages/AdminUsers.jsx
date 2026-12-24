@@ -3,7 +3,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import {
     Users, Search, Filter, MoreVertical, Ban, CheckCircle,
     Mail, Phone, Calendar, Shield, ArrowUpRight, Trash2, Unlock, Eye, Loader2,
-    ChevronLeft, ChevronRight, Download, Home, Briefcase, Building2, User
+    ChevronLeft, ChevronRight, Download, Home, Briefcase, Building2, User, MapPin
 } from 'lucide-react';
 import { Link, useLocation } from 'react-router-dom';
 import ConfirmationModal from '../components/ConfirmationModal';
@@ -551,6 +551,7 @@ const AdminUsers = () => {
                             <tr className="bg-gray-50 border-b border-gray-100 text-[10px] uppercase tracking-wider text-gray-500 font-bold">
                                 <th className="p-4">User Details</th>
                                 <th className="p-4">Contact Info</th>
+                                <th className="p-4">Location</th>
                                 <th className="p-4">Role</th>
                                 <th className="p-4">Account Status</th>
                                 <th className="p-4">Joined Date</th>
@@ -561,7 +562,7 @@ const AdminUsers = () => {
                             {loading ? (
                                 [1, 2, 3, 4, 5].map(i => (
                                     <tr key={i} className="animate-pulse">
-                                        <td colSpan="6" className="p-4"><div className="h-10 bg-gray-50 rounded-lg"></div></td>
+                                        <td colSpan="7" className="p-4"><div className="h-10 bg-gray-50 rounded-lg"></div></td>
                                     </tr>
                                 ))
                             ) : (
@@ -598,6 +599,23 @@ const AdminUsers = () => {
                                                             {user.phone}
                                                         </div>
                                                     </div>
+                                                </td>
+                                                <td className="p-4">
+                                                    {(() => {
+                                                        const primarySaved = user.addresses?.find(a => a.isDefault) || user.addresses?.[0];
+                                                        const cityState = [user.address?.city || primarySaved?.city, user.address?.state || primarySaved?.state]
+                                                            .filter(Boolean)
+                                                            .join(', ');
+                                                        const locLabel = cityState || user.address?.street || user.officeAddress || '';
+                                                        return locLabel ? (
+                                                            <div className="flex items-center text-[11px] font-bold text-gray-700 max-w-[180px]">
+                                                                <MapPin size={12} className="mr-1.5 text-gray-400 shrink-0" />
+                                                                <span className="truncate" title={locLabel}>{locLabel}</span>
+                                                            </div>
+                                                        ) : (
+                                                            <span className="text-[10px] font-bold text-gray-400 uppercase">Not set</span>
+                                                        );
+                                                    })()}
                                                 </td>
                                                 <td className="p-4">
                                                     <RoleBadge role={user.role} />
@@ -652,7 +670,7 @@ const AdminUsers = () => {
                                         ))
                                     ) : (
                                         <tr>
-                                            <td colSpan="6" className="p-8 text-center text-gray-400 text-[10px] font-bold uppercase tracking-widest">
+                                            <td colSpan="7" className="p-8 text-center text-gray-400 text-[10px] font-bold uppercase tracking-widest">
                                                 No users found matching query
                                             </td>
                                         </tr>

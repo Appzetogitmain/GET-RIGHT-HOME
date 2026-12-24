@@ -510,6 +510,26 @@ const AdminUserDetail = () => {
                             <span className="text-gray-900 font-bold">{user.phone}</span>
                             <CheckCircle size={14} className="text-green-500" />
                         </div>
+                        {(() => {
+                            const profileAddr = [user.address?.street, user.address?.city, user.address?.state, user.address?.zipCode]
+                                .filter(Boolean)
+                                .join(', ');
+                            const savedAddrObj = user.addresses?.find(a => a.isDefault) || user.addresses?.[0];
+                            const savedAddr = savedAddrObj
+                                ? [savedAddrObj.addressLine1, savedAddrObj.addressLine2, savedAddrObj.city, savedAddrObj.state, savedAddrObj.pincode]
+                                    .filter(Boolean)
+                                    .join(', ')
+                                : '';
+                            const displayLocation = profileAddr || savedAddr || user.officeAddress || 'Not set';
+                            return (
+                                <div className="flex items-start gap-3 text-sm">
+                                    <MapPin size={16} className="text-gray-400 shrink-0 mt-0.5" />
+                                    <span className={`font-bold ${displayLocation === 'Not set' ? 'text-gray-400' : 'text-gray-900'}`}>
+                                        {displayLocation}
+                                    </span>
+                                </div>
+                            );
+                        })()}
                         <div className="flex items-center gap-3 text-sm pt-2">
                             <RoleBadge role={user.role} size="lg" />
                         </div>
