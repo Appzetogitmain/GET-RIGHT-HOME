@@ -8,7 +8,7 @@ import Manager from '../models/Manager.js';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import smsService from '../utils/smsService.js';
-import { generateOtp, isDefaultOtpMode, otpMatches } from '../utils/otp.js';
+import { generateOtp, skipsOtpSms, otpMatches } from '../utils/otp.js';
 
 // Phone/OTP must be plain strings — objects like {"$ne": null} would otherwise
 // be passed into Mongo queries (NoSQL injection).
@@ -92,13 +92,12 @@ export const sendOtp = async (req, res) => {
     }
 
     // Send real OTP via SMSIndiaHub
-    const smsResponse = isDefaultOtpMode()
+    const smsResponse = skipsOtpSms(phone)
       ? { success: true }
       : await smsService.sendOTP(phone, otp, `${type || 'auth'}/verification`);
     if (!smsResponse.success) {
-      console.error(`❌ [SMS] Failed to send OTP to ${phone}:`, smsResponse.error);
-    } else {
-      console.log(`✅ [SMS] OTP successfully sent to ${phone}`);
+      console.error(`❌ [SMS] Failed to send OTP to ******${phone.slice(-4)}:`, smsResponse.error);
+      return res.status(502).json({ message: 'We could not send the OTP. Please try again.' });
     }
 
     res.status(200).json({
@@ -139,13 +138,12 @@ export const sendEnquiryOtp = async (req, res) => {
     }
 
     // Send real OTP via SMSIndiaHub
-    const smsResponse = isDefaultOtpMode()
+    const smsResponse = skipsOtpSms(phone)
       ? { success: true }
       : await smsService.sendOTP(phone, otp, 'enquiry');
     if (!smsResponse.success) {
-      console.error(`❌ [SMS] Failed to send Enquiry OTP to ${phone}:`, smsResponse.error);
-    } else {
-      console.log(`✅ [SMS] Enquiry OTP successfully sent to ${phone}`);
+      console.error(`❌ [SMS] Failed to send Enquiry OTP to ******${phone.slice(-4)}:`, smsResponse.error);
+      return res.status(502).json({ message: 'We could not send the OTP. Please try again.' });
     }
 
     res.status(200).json({

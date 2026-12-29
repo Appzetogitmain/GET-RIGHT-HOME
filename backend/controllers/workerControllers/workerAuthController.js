@@ -9,7 +9,7 @@ import cloudinaryService from '../../services/cloudinaryService.js';
 import { validProfessionIds } from '../professionController.js';
 import Otp from '../../models/Otp.js';
 import smsService from '../../utils/smsService.js';
-import { generateOtp, isDefaultOtpMode, otpMatches } from '../../utils/otp.js';
+import { generateOtp, isDefaultOtpMode, skipsOtpSms, otpMatches } from '../../utils/otp.js';
 
 // Stubs for services not yet configured in Hoomzo
 const generateOTP = (phone) => generateOtp(phone);
@@ -188,7 +188,7 @@ const sendOTP = async (req, res) => {
     await storeOTP(phone, otpHash);
 
     // 4. Send OTP via SMS
-    const smsResult = isDefaultOtpMode() ? { success: true } : await sendSMSOTP(phone, otp);
+    const smsResult = skipsOtpSms(phone) ? { success: true } : await sendSMSOTP(phone, otp);
 
     // Never log real OTPs (server logs are readable by hosting staff / log tools).
     if (isDefaultOtpMode()) {
@@ -196,7 +196,11 @@ const sendOTP = async (req, res) => {
     }
 
     if (!smsResult.success) {
-      console.warn(`[OTP] SMS failed for worker ${phone}, but OTP stored`);
+      console.error(`❌ [SMS] Failed to send worker OTP to ******${String(phone).slice(-4)}:`, smsResult.error);
+      return res.status(502).json({
+        success: false,
+        message: 'We could not send the OTP. Please try again.'
+      });
     }
 
     res.status(200).json({

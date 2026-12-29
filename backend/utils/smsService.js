@@ -1,9 +1,14 @@
 import axios from 'axios';
 
+const DEFAULT_BASE_URL = 'https://cloud.smsindiahub.in';
+const SMS_PATH = '/vendorsms/pushsms.aspx';
+
 class SMSIndiaHubService {
-  constructor() {
-    this.primaryUrl = 'https://cloud.smsindiahub.in/api/mt/SendSMS';
-    this.legacyUrl = 'https://cloud.smsindiahub.in/vendorsms/pushsms.aspx';
+  // SMS_INDIA_HUB_URL points at the Cloudflare Worker relay when the server
+  // cannot reach SMS India Hub directly. Read per call so .env is loaded.
+  getSmsUrl() {
+    const baseUrl = String(process.env.SMS_INDIA_HUB_URL || '').trim() || DEFAULT_BASE_URL;
+    return new URL(SMS_PATH, baseUrl);
   }
 
   getCredentials() {
@@ -20,11 +25,7 @@ class SMSIndiaHubService {
 
   normalizePhoneNumber(phone) {
     if (!phone) return '';
-    const digits = String(phone).replace(/[^0-9]/g, '');
-    if (digits.startsWith('91') && digits.length === 12) return digits;
-    if (digits.length === 10) return '91' + digits;
-    if (digits.length === 11 && digits.startsWith('0')) return '91' + digits.substring(1);
-    return '91' + digits.slice(-10);
+    return `91${String(phone).replace(/\D/g, '').slice(-10)}`;
   }
 
   /**
@@ -55,53 +56,15 @@ class SMSIndiaHubService {
 
     const normalizedPhone = this.normalizePhoneNumber(phone);
     if (!normalizedPhone || normalizedPhone.length < 12) {
-      console.warn(`⚠️ [SMSIndiaHub] Invalid phone number: ${phone}`);
+      console.warn('⚠️ [SMSIndiaHub] Invalid phone number. SMS NOT SENT.');
       return { success: false, error: 'Invalid phone number format' };
     }
 
-    // ── Attempt 1: Modern REST Endpoint (/api/mt/SendSMS) ─────────────────
-    // This is the official endpoint that accepts APIKey for Transactional SMS
+    // One request only: retrying after a timeout could send the SMS twice.
+    // Never log the URL or the error object; both contain the API key and OTP.
+    const last4 = normalizedPhone.slice(-4);
     try {
-      const modernParams = new URLSearchParams({
-        APIKey: apiKey,
-        senderid: senderId,
-        channel: 'Trans',
-        DCS: '0',
-        flashsms: '0',
-        number: normalizedPhone,
-        text: message,
-        route: '04'
-      });
-
-      if (dltId) {
-        modernParams.append('TemplateId', dltId);
-        modernParams.append('DLTTemplateId', dltId);
-      }
-      if (creds.peId) {
-        modernParams.append('PEId', creds.peId);
-      }
-
-      console.log(`📨 [SMSIndiaHub] Sending SMS via /api/mt/SendSMS to ${normalizedPhone} (Sender: ${senderId}, DLT: ${dltId})...`);
-
-      const resp1 = await axios.get(`${this.primaryUrl}?${modernParams.toString()}`, {
-        headers: { 'User-Agent': 'GetRightHome/1.0' },
-        timeout: 10000
-      });
-
-      const parsed1 = this.parseResponse(resp1.data);
-      if (this.isSuccess(parsed1)) {
-        console.log('✅ [SMSIndiaHub] SMS Sent Successfully (Endpoint 1):', parsed1);
-        return { success: true, response: parsed1 };
-      }
-
-      console.warn('⚠️ [SMSIndiaHub] Endpoint 1 returned non-success:', parsed1, 'Trying legacy endpoint...');
-    } catch (err1) {
-      console.warn('⚠️ [SMSIndiaHub] Endpoint 1 failed:', err1.message, 'Trying legacy endpoint...');
-    }
-
-    // ── Attempt 2: Legacy Endpoint (/vendorsms/pushsms.aspx) ───────────────
-    try {
-      const legacyParams = new URLSearchParams({
+      const params = new URLSearchParams({
         msisdn: normalizedPhone,
         sid: senderId,
         msg: message,
@@ -111,39 +74,41 @@ class SMSIndiaHubService {
       });
 
       if (apiKey) {
-        legacyParams.append('APIKey', apiKey);
-        legacyParams.append('password', apiKey);
+        params.append('APIKey', apiKey);
+        params.append('password', apiKey);
       }
       if (creds.user) {
-        legacyParams.append('user', creds.user);
+        params.append('user', creds.user);
       }
       if (creds.password) {
-        legacyParams.append('password', creds.password);
+        params.append('password', creds.password);
       }
       if (dltId) {
-        legacyParams.append('templateid', dltId);
-        legacyParams.append('TemplateID', dltId);
+        params.append('templateid', dltId);
+        params.append('TemplateID', dltId);
       }
 
-      const resp2 = await axios.get(`${this.legacyUrl}?${legacyParams.toString()}`, {
+      const url = this.getSmsUrl();
+      url.search = params.toString();
+
+      const response = await axios.get(url.toString(), {
         headers: { 'User-Agent': 'GetRightHome/1.0' },
-        timeout: 10000
+        timeout: 15000
       });
 
-      const parsed2 = this.parseResponse(resp2.data);
-      if (this.isSuccess(parsed2)) {
-        console.log('✅ [SMSIndiaHub] SMS Sent Successfully (Legacy Endpoint):', parsed2);
-        return { success: true, response: parsed2 };
+      const result = this.parseResponse(response.data);
+      if (this.isSuccess(result)) {
+        console.log(`✅ [SMSIndiaHub] SMS accepted for ******${last4}`);
+        return { success: true, response: result };
       }
 
-      console.error('❌ [SMSIndiaHub] Both endpoints failed. Gateway response:', parsed2);
-      return {
-        success: false,
-        error: parsed2.ErrorMessage || parsed2.raw || JSON.stringify(parsed2)
-      };
-    } catch (err2) {
-      console.error('❌ [SMSIndiaHub] All SMS attempts failed:', err2.message);
-      return { success: false, error: err2.message };
+      const error = `SMS not accepted: HTTP ${response.status}, code ${result.ErrorCode || 'none'}`;
+      console.error(`❌ [SMSIndiaHub] ${error} (******${last4})`);
+      return { success: false, error };
+    } catch (err) {
+      const error = `SMS request failed: ${err.response ? `HTTP ${err.response.status}` : err.code || 'unknown error'}`;
+      console.error(`❌ [SMSIndiaHub] ${error} (******${last4})`);
+      return { success: false, error };
     }
   }
 
@@ -158,12 +123,9 @@ class SMSIndiaHubService {
     return data || {};
   }
 
+  // SMS India Hub answers HTTP 200 even when it refuses; only "000" is accepted.
   isSuccess(resp) {
-    if (!resp) return false;
-    if (resp.ErrorCode === '000' || resp.ErrorCode === '0' || resp.ErrorCode === 0) return true;
-    if (resp.ErrorMessage === 'Done' || resp.ErrorMessage === 'Success') return true;
-    if (resp.raw && (resp.raw.includes('Done') || resp.raw.includes('Success') || resp.raw.includes('000'))) return true;
-    return false;
+    return resp?.ErrorCode === '000';
   }
 }
 

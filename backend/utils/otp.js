@@ -31,6 +31,13 @@ export const isDefaultOtpMode = () => {
   return true;
 };
 
+/**
+ * True when no SMS should be sent: default-OTP mode, or a TEST_OTP_NUMBERS
+ * account, which already has a fixed code and may not be a real phone.
+ */
+export const skipsOtpSms = (phone) =>
+  isDefaultOtpMode() || Boolean(parseTestNumbers()[String(phone || '').replace(/\D/g, '').slice(-10)]);
+
 export const generateOtp = (phone) => {
   if (isDefaultOtpMode()) {
     return process.env.DEFAULT_OTP || '123456';
