@@ -1155,8 +1155,14 @@ export const getPublicProperties = async (req, res) => {
     // projects' per-unit `unitConfigurations`), its name/title ("Sarthak Villa –
     // 2 & 3 BHK") or its description. "2 & 3 BHK" / "2/3 BHK" count for both;
     // "12 BHK" never counts as 2. Ranking below puts the stronger match first.
+    // On the combined Buy/Plots tab, filters that only make sense for a building
+    // (bedrooms, construction status) narrow the homes but never drop the plots.
+    const orPlots = (cond) => (String(tab || '').trim().toLowerCase() === 'buy-plots'
+      ? { $or: [cond, buildTabFilter('plots')] }
+      : cond);
+
     if (bhkIntents.length || bhkOther.length) {
-      const bhkMatch = buildBhkMatch(bhkIntents, bhkOther);
+      const bhkMatch = orPlots(buildBhkMatch(bhkIntents, bhkOther));
 
       if (matchConditions.$and) {
         matchConditions.$and.push(bhkMatch);
@@ -1377,7 +1383,7 @@ export const getPublicProperties = async (req, res) => {
           );
         }
 
-        const availabilityMatch = { $or: availabilityOr };
+        const availabilityMatch = orPlots({ $or: availabilityOr });
 
         if (matchConditions.$and) {
           matchConditions.$and.push(availabilityMatch);
@@ -2679,11 +2685,17 @@ const TAB_MATCH = {
   }
 };
 const TAB_ORDER = ['commercial', 'plots', 'pg', 'rent', 'buy'];
+// Combined tabs of the mobile search sheet: listings of any member tab.
+const TAB_GROUPS = {
+  'buy-plots': ['buy', 'plots'],
+  'rent-pg': ['rent', 'pg']
+};
 
 const resolveTab = (tab, transactionType, propertyCategory) => {
   const normTab = String(tab || '').trim().toLowerCase();
   const normTxn = String(transactionType || '').trim().toLowerCase();
   const normCat = String(propertyCategory || '').trim().toLowerCase();
+  if (TAB_GROUPS[normTab]) return normTab;
   if (normTab === 'plots' || normTab === 'plot' || normCat.includes('plot') || normCat.includes('land')) return 'plots';
   if (normTab === 'commercial' || normCat === 'commercial') return 'commercial';
   if (normTab === 'pg' || normTxn === 'pg' || normCat === 'pg') return 'pg';
@@ -2695,6 +2707,7 @@ const resolveTab = (tab, transactionType, propertyCategory) => {
 export const buildTabFilter = (tab, transactionType, propertyCategory) => {
   const key = resolveTab(tab, transactionType, propertyCategory);
   if (!key) return {};
+  if (TAB_GROUPS[key]) return { $or: TAB_GROUPS[key].map((k) => buildTabFilter(k)) };
   const earlier = TAB_ORDER.slice(0, TAB_ORDER.indexOf(key)).map((k) => TAB_MATCH[k]);
   return earlier.length ? { $and: [TAB_MATCH[key], { $nor: earlier }] } : TAB_MATCH[key];
 };
@@ -3029,7 +3042,7 @@ export const getListingSuggestions = async (req, res) => {
       const regexes = [wordStart, fuzzyRx].filter(Boolean);
       const textMatch = { $or: fields.flatMap((f) => regexes.map((rx) => ({ [f]: rx }))) };
       const bhkClause = bhkIntents.length ? [buildBhkMatch(bhkIntents, [], { includeDescription: false })] : [];
-      const counts = await Promise.all(TAB_ORDER.filter((k) => k !== currentTab).map(async (k) => ({
+      const counts = await Promise.all(TAB_ORDER.filter((k) => !(TAB_GROUPS[currentTab] || [currentTab]).includes(k)).map(async (k) => ({
         tab: k,
         count: await Property.countDocuments({ $and: [{ status: 'approved', isLive: true }, buildTabFilter(k), ...bhkClause, textMatch] }).limit(99)
       })));

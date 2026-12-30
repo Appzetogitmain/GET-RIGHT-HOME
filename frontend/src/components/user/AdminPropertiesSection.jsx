@@ -17,7 +17,7 @@ const PROPERTY_TYPE_ICONS = {
 };
 
 /* ─── Property Card ─── */
-const AdminPropertyCard = ({ property, index, theme }) => {
+const AdminPropertyCard = ({ property, index }) => {
     const navigate = useNavigate();
     const [isSaved, setIsSaved] = useState(false);
     const typeIcon = PROPERTY_TYPE_ICONS[property.propertyType] || '🏠';
@@ -88,15 +88,22 @@ const AdminPropertyCard = ({ property, index, theme }) => {
     };
 
     const bhkText = getBhkText();
-    const loc = property.address?.area || property.address?.locality || property.dynamicData?.locality || property.address?.city || property.dynamicData?.city || '';
-    const detailsText = loc ? (bhkText ? `${bhkText}, ${loc}` : loc) : bhkText;
-    
+
     // Fallback Property Name
     const displayName = property.propertyName || property.dynamicData?.propertyName || 'Untitled Property';
 
+    // Some listings have the project's own name saved as their area/locality;
+    // skip those so the card shows a real place (falls through to the city).
+    const normalizeText = (v) => String(v || '').toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim();
+    const nameKey = normalizeText(displayName);
+    const isProjectName = (v) => Boolean(nameKey) && ` ${normalizeText(v)} `.includes(` ${nameKey} `);
+    const city = property.address?.city || property.dynamicData?.city || property.address?.district || '';
+    const loc = [property.address?.area, property.address?.locality, property.dynamicData?.locality]
+        .find((v) => normalizeText(v) && !isProjectName(v)) || city;
+    const detailsText = loc ? (bhkText ? `${bhkText}, ${loc}` : loc) : bhkText;
+
     // Brand logo fallback to first image (coverImage)
     const displayLogo = property.logo || property.coverImage || '/src/assets/grh-logo.png';
-    const logoIsCover = !property.logo && property.coverImage;
 
     const { navigateToProperty } = usePropertyNavigate();
 
@@ -128,9 +135,9 @@ const AdminPropertyCard = ({ property, index, theme }) => {
                 onClick={handleCardClick} 
                 className="block group cursor-pointer relative"
             >
-                <div className="relative rounded-3xl overflow-hidden bg-white border border-gray-100 shadow-md hover:shadow-xl hover:shadow-gray-200/50 transition-all duration-300 hover:-translate-y-1 w-full flex flex-col">
-                    {/* Top Image Container — fits the full image without cropping */}
-                    <div className="relative w-full h-[205px] md:h-[225px] overflow-hidden bg-slate-100 flex items-center justify-center shrink-0">
+                <div className="relative rounded-3xl overflow-hidden bg-slate-800 shadow-md hover:shadow-xl hover:shadow-gray-200/50 transition-all duration-300 hover:-translate-y-1 w-full h-[330px] md:h-[355px]">
+                    {/* Banner — covers the entire card */}
+                    <div className="absolute inset-0">
                         {(() => {
                             const dynImages = property.dynamicData?.photos || property.dynamicData?.images || property.dynamicData?.propertyImages || [];
                             const candidates = [
@@ -145,25 +152,15 @@ const AdminPropertyCard = ({ property, index, theme }) => {
                             ) || null;
                             if (extractedImage) {
                                 return (
-                                    <>
-                                        <img
-                                            loading="lazy"
-                                            decoding="async"
-                                            src={extractedImage}
-                                            alt=""
-                                            aria-hidden="true"
-                                            className="absolute inset-0 w-full h-full object-cover blur-xl scale-110 opacity-45 pointer-events-none"
-                                        />
-                                        <img loading="lazy" decoding="async"
-                                            src={extractedImage}
-                                            alt={property.propertyName}
-                                            className="relative z-1 w-full h-full object-contain group-hover:scale-[1.03] transition-transform duration-500"
-                                            onError={(e) => {
-                                                e.target.onerror = null;
-                                                e.target.src = '/src/assets/grh-logo.png';
-                                            }}
-                                        />
-                                    </>
+                                    <img loading="lazy" decoding="async"
+                                        src={extractedImage}
+                                        alt={displayName}
+                                        className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-500"
+                                        onError={(e) => {
+                                            e.target.onerror = null;
+                                            e.target.src = '/src/assets/grh-logo.png';
+                                        }}
+                                    />
                                 );
                             } else {
                                 return (
@@ -173,7 +170,7 @@ const AdminPropertyCard = ({ property, index, theme }) => {
                                 );
                             }
                         })()}
-                        <div className="absolute inset-0 bg-gradient-to-t from-black/20 via-transparent to-black/15 pointer-events-none z-2" />
+                        <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/35 to-black/10 pointer-events-none" />
 
                         {/* Featured Badge (Top Left) */}
                         {property.featuredDetails?.isFeatured && (
@@ -204,14 +201,14 @@ const AdminPropertyCard = ({ property, index, theme }) => {
                         </div>
                     </div>
 
-                    {/* Bottom White Info Box */}
-                    <div className="relative bg-white px-4 pt-9 pb-4 flex flex-col items-center border-t border-gray-100/80">
+                    {/* Logo + details, overlaid on the banner */}
+                    <div className="absolute inset-x-0 bottom-0 z-10 px-4 pb-4 flex flex-col items-center">
                         {/* Circular Brand Logo Badge */}
-                        <div className="absolute -top-7 left-1/2 -translate-x-1/2 w-14 h-14 rounded-full bg-white border-2 border-gray-100 shadow-md flex items-center justify-center p-1.5 overflow-hidden z-20">
+                        <div className="w-14 h-14 rounded-full bg-white border-2 border-white shadow-md overflow-hidden mb-2 shrink-0">
                             <img loading="lazy" decoding="async"
                                 src={displayLogo}
                                 alt="Brand Logo"
-                                className={`w-full h-full rounded-full ${logoIsCover ? 'object-cover' : 'object-contain'}`}
+                                className="w-full h-full object-cover"
                                 onError={(e) => {
                                     e.target.onerror = null;
                                     e.target.src = '/src/assets/grh-logo.png';
@@ -220,17 +217,17 @@ const AdminPropertyCard = ({ property, index, theme }) => {
                         </div>
 
                         {/* Title */}
-                        <h3 className={`font-bold text-[14px] md:text-[15px] text-gray-900 text-center tracking-tight leading-snug line-clamp-1 mb-1 transition-colors duration-300 ${theme?.groupHoverText || 'group-hover:text-emerald-700'}`}>
+                        <h3 className="font-bold text-[14px] md:text-[15px] !text-white text-center tracking-tight leading-snug line-clamp-1 mb-1 drop-shadow">
                             {displayName}
                         </h3>
 
                         {/* BHK & Area Details */}
-                        <span className="text-[11px] md:text-xs text-gray-500 font-medium text-center truncate mb-2 max-w-full">
+                        <span className="text-[11px] md:text-xs text-white/85 font-medium text-center truncate mb-2 max-w-full">
                             {detailsText}
                         </span>
 
                         {/* Price */}
-                        <span className="font-extrabold text-gray-900 text-[15px] md:text-[17px] tracking-tight text-center">
+                        <span className="font-extrabold text-white text-[15px] md:text-[17px] tracking-tight text-center">
                             {priceText}{property.propertyType === 'rent' ? '/mo' : ''}
                         </span>
                     </div>
@@ -707,7 +704,7 @@ const AdminPropertiesSection = ({ searchCity, transactionType, title, subtitle, 
                             style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}
                         >
                             {displayProperties.slice(0, 8).map((property, index) => (
-                                <AdminPropertyCard key={property._id} property={property} index={index} theme={themeConfig} />
+                                <AdminPropertyCard key={property._id} property={property} index={index} />
                             ))}
                         </motion.div>
                     </AnimatePresence>

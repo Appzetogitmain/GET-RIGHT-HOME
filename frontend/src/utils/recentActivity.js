@@ -5,6 +5,7 @@
 // per account is a separate, later step if that's ever needed.
 
 import { extractBhks, normalizeBhkValue } from './bhkQuery';
+import { SEARCH_TAB_LABEL, isCombinedTab, toSheetTab } from './searchTabs';
 
 const SEARCH_KEY = 'grh_recent_searches';
 const VIEW_KEY = 'grh_recently_viewed';
@@ -38,11 +39,35 @@ const writeList = (key, list) => {
   }
 };
 
+// Searches saved when Buy, Plots, Rent and PG were separate tabs reopen in the
+// combined tab. Only searches made in the search sheet (their url carries the
+// tab); a desktop "Rent" search keeps showing rent only.
+const upgradeToCombinedTab = (entry) => {
+  const combined = toSheetTab(entry?.tab);
+  if (!entry?.url || combined === entry.tab) return entry;
+  if (entry.url.startsWith('/property/')) return { ...entry, tab: combined };
+  const [path, query = ''] = entry.url.split('?');
+  const params = new URLSearchParams(query);
+  const deal = { buy: 'sell', plots: 'sell', rent: 'rent', pg: 'pg' }[entry.tab];
+  if (params.get('tab') !== entry.tab || params.get('transactionType') !== deal) return entry;
+
+  params.set('tab', combined);
+  if (combined === 'rent-pg') {
+    params.set('transactionType', 'rent,pg');
+    params.delete('propertyCategory');
+  }
+  const oldPrefix = `${SEARCH_TAB_LABEL[entry.tab]} `;
+  const label = entry.label?.startsWith(oldPrefix)
+    ? `${SEARCH_TAB_LABEL[combined]} ${entry.label.slice(oldPrefix.length)}`
+    : entry.label;
+  return { ...entry, tab: combined, url: `${path}?${params.toString()}`, label };
+};
+
 /**
  * Normalizes any search entry (rich or legacy) into the 99acres-style schema:
  * {
  *   id: string,
- *   tab: 'buy' | 'rent' | 'pg' | 'commercial' | 'plots',
+ *   tab: 'buy-plots' | 'rent-pg' | 'commercial' (sheet) or 'buy' | 'rent' | 'pg' | 'plots' (desktop),
  *   places: string[],
  *   city: string,
  *   label: string,
@@ -52,8 +77,9 @@ const writeList = (key, list) => {
  *   timestamp: number
  * }
  */
-export const normalizeSearchEntry = (entry) => {
-  if (!entry) return null;
+export const normalizeSearchEntry = (rawEntry) => {
+  if (!rawEntry) return null;
+  const entry = upgradeToCombinedTab(rawEntry);
   const url = entry.url || '';
   const timestamp = entry.timestamp || entry.at || Date.now();
 
@@ -91,7 +117,8 @@ export const normalizeSearchEntry = (entry) => {
         const params = new URLSearchParams(url.slice(qIndex));
         if (!entry.tab) {
           const t = (params.get('transactionType') || '').toLowerCase();
-          if (params.get('propertyCategory') === 'Commercial') tab = 'commercial';
+          if (isCombinedTab(params.get('tab'))) tab = params.get('tab');
+          else if (params.get('propertyCategory') === 'Commercial') tab = 'commercial';
           else if (t === 'rent') tab = 'rent';
           else if (t === 'pg') tab = 'pg';
           else if ((params.get('subType') || '').toLowerCase().includes('plot')) tab = 'plots';
@@ -137,14 +164,14 @@ export const normalizeSearchEntry = (entry) => {
   places = cleanPlaces;
   bhks = [...new Set(bhks.map((b) => normalizeBhkValue(b) || b))];
 
-  const tabTitle = tab ? tab.charAt(0).toUpperCase() + tab.slice(1) : 'Buy';
+  const tabTitle = SEARCH_TAB_LABEL[tab] || 'Buy';
   const bhkText = bhks.map((b) => b.replace(/BHK/i, ' BHK')).join(', ');
   const defaultLabel = places.length
     ? `${tabTitle} in ${places.join(', ')}`
     : (bhkText ? `${bhkText} Properties` : `${tabTitle} Properties`);
   // A saved generic label ("Buy Properties") or one built around a stray BHK
   // place is replaced by the clearer default.
-  let label = entry.label && !placesChanged && !(bhkText && /^\w+ Properties$/.test(entry.label))
+  let label = entry.label && !placesChanged && !(bhkText && /^[\w/]+ Properties$/.test(entry.label))
     ? entry.label
     : defaultLabel;
   // A label that is the raw typed text ("2bhkk in bengaluru") is stored with the
@@ -218,7 +245,7 @@ export const addRecentSearch = (entry) => {
   const normalized = normalizeSearchEntry(entry);
   if (!normalized) return;
 
-  const existing = readList(SEARCH_KEY).map(normalizeSearchEntry).filter(Boolean);
+  const existing = getRecentSearches();
   const filtered = existing.filter((s) => {
     if (normalized.key && s.key === normalized.key) return false;
     if (normalized.id && s.id === normalized.id) return false;
@@ -233,22 +260,27 @@ export const addRecentSearch = (entry) => {
 };
 
 export const getRecentSearches = () => {
-  const list = readList(SEARCH_KEY);
-  return list.map(normalizeSearchEntry).filter(Boolean);
+  // Newest first, so of two entries that now mean the same search
+  // ("Rent in X" + "PG in X") the latest one stays.
+  const seen = new Set();
+  return readList(SEARCH_KEY).map(normalizeSearchEntry).filter((s) => {
+    if (!s || seen.has(s.key)) return false;
+    seen.add(s.key);
+    return true;
+  });
 };
 
 export const removeRecentSearch = (idOrLabelOrUrl) => {
   if (!idOrLabelOrUrl) return getRecentSearches();
   const target = String(idOrLabelOrUrl).toLowerCase();
-  const list = readList(SEARCH_KEY);
-  const next = list.filter((s) => {
+  const next = getRecentSearches().filter((s) => {
     if (s.id && String(s.id).toLowerCase() === target) return false;
     if (s.label && String(s.label).toLowerCase() === target) return false;
     if (s.url && String(s.url).toLowerCase() === target) return false;
     return true;
   });
   writeList(SEARCH_KEY, next);
-  return next.map(normalizeSearchEntry).filter(Boolean);
+  return next;
 };
 
 export const clearRecentSearches = () => {

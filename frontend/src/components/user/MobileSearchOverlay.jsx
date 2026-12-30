@@ -6,10 +6,11 @@ import { X, Search, Crosshair, Plus, Loader2, Building2, Clock, ChevronDown, Che
 import { api } from '../../services/apiService';
 import { addRecentSearch, getRecentSearches, removeRecentSearch, clearRecentSearches } from '../../utils/recentActivity';
 import { parseSearchText } from '../../utils/parseSearchText';
+import { SEARCH_TAB_LABEL, toSheetTab } from '../../utils/searchTabs';
 
 /**
  * Full-screen property search for mobile, laid out like a property portal:
- *   tabs (Buy / Rent / PG / Commercial / Plots) -> place chips + "Add more" ->
+ *   tabs (Buy/Plots, Rent/PG, Commercial) -> place chips + "Add more" ->
  *   filter pills (Property Types, Budget, Bedroom, Construction Status, Posted By)
  *   with the chosen filter opening right below -> Search / Cancel.
  * Everything ends up as URL params on /search, the same ones the results page reads.
@@ -19,26 +20,22 @@ const BRAND = '#005B9F';
 const ACCENT = '#F97316';
 
 const TABS = [
-  { key: 'buy', label: 'Buy', params: { tab: 'buy', transactionType: 'sell' } },
-  { key: 'rent', label: 'Rent', params: { tab: 'rent', transactionType: 'rent' } },
-  { key: 'pg', label: 'PG', params: { tab: 'pg', transactionType: 'pg', propertyCategory: 'pg' } },
-  { key: 'commercial', label: 'Commercial', params: { tab: 'commercial', propertyCategory: 'Commercial' } },
-  { key: 'plots', label: 'Plots/Land', params: { tab: 'plots', transactionType: 'sell', propertyType: 'Plot / Land', subType: 'Plot / Land' } }
+  { key: 'buy-plots', label: SEARCH_TAB_LABEL['buy-plots'], params: { tab: 'buy-plots', transactionType: 'sell' } },
+  { key: 'rent-pg', label: SEARCH_TAB_LABEL['rent-pg'], params: { tab: 'rent-pg', transactionType: 'rent,pg' } },
+  { key: 'commercial', label: SEARCH_TAB_LABEL.commercial, params: { tab: 'commercial', propertyCategory: 'Commercial' } }
 ];
 
 // What the suggestion endpoints need to keep results inside one tab: a listing
-// posted under Rent is only ever suggested on Rent, Commercial on Commercial, etc.
+// posted under Rent is only ever suggested on Rent/PG, Commercial on Commercial, etc.
 const tabQuery = (key) => {
   const t = TABS.find((x) => x.key === key) || TABS[0];
   return { tab: t.key, transactionType: t.params.transactionType, propertyCategory: t.params.propertyCategory };
 };
 
 const TYPES = {
-  buy: ['Apartment', 'Independent House / Villa', 'Builder Floor', '1 RK / Studio Apartment', 'Serviced Apartment', 'Farmhouse', 'Other'],
-  rent: ['Apartment', 'Independent House / Villa', 'Builder Floor', '1 RK / Studio Apartment', 'Serviced Apartment', 'Farmhouse', 'Other'],
-  pg: ['Apartment', 'Independent House / Villa', 'Builder Floor', '1 RK / Studio Apartment', 'Serviced Apartment', 'Hostel'],
-  commercial: ['Office', 'Retail', 'Industry', 'Storage', 'Hospitality', 'Plot / Land', 'Other'],
-  plots: ['Residential Plot', 'Commercial Land', 'Agricultural / Farm Land', 'Industrial Plot']
+  'buy-plots': ['Apartment', 'Independent House / Villa', 'Builder Floor', '1 RK / Studio Apartment', 'Serviced Apartment', 'Farmhouse', 'Plot / Land', 'Residential Plot', 'Commercial Land', 'Agricultural / Farm Land', 'Industrial Plot', 'Other'],
+  'rent-pg': ['Apartment', 'Independent House / Villa', 'Builder Floor', '1 RK / Studio Apartment', 'Serviced Apartment', 'Farmhouse', 'Hostel', 'Other'],
+  commercial: ['Office', 'Retail', 'Industry', 'Storage', 'Hospitality', 'Plot / Land', 'Other']
 };
 
 const BHKS = [['1 RK/1 BHK', '1BHK'], ['2 BHK', '2BHK'], ['3 BHK', '3BHK'], ['4 BHK', '4BHK'], ['4+ BHK', '4+BHK']];
@@ -60,10 +57,8 @@ const money = (v) => {
 const tabFromParams = (p) => {
   const t = (p.get('transactionType') || '').toLowerCase();
   if (p.get('propertyCategory') === 'Commercial') return 'commercial';
-  if (t === 'rent') return 'rent';
-  if (t === 'pg') return 'pg';
-  if ((p.get('subType') || '').toLowerCase().includes('plot')) return 'plots';
-  return 'buy';
+  if (['rent', 'pg', 'rent,pg'].includes(t)) return 'rent-pg';
+  return 'buy-plots';
 };
 
 const Pill = ({ label, count, open, onClick }) => (
@@ -93,7 +88,7 @@ const MobileSearchOverlay = ({ open, onClose, initialParams = '' }) => {
   const navigate = useNavigate();
   const inputRef = useRef(null);
 
-  const [tab, setTab] = useState('buy');
+  const [tab, setTab] = useState('buy-plots');
   const [places, setPlaces] = useState([]);              // chips
   const [text, setText] = useState('');
   const [suggestions, setSuggestions] = useState([]);   // listings
@@ -109,7 +104,7 @@ const MobileSearchOverlay = ({ open, onClose, initialParams = '' }) => {
   const [locating, setLocating] = useState(false);
   const freeTyped = useRef(new Set());                   // lower-case chips the user typed by hand
 
-  const steps = tab === 'rent' || tab === 'pg' ? RENT_STEPS : BUY_STEPS;
+  const steps = tab === 'rent-pg' ? RENT_STEPS : BUY_STEPS;
   const lastIdx = steps.length - 1;
   const [lo, hi] = [range[0], range[1] === null ? lastIdx : Math.min(range[1], lastIdx)];
   const budgetOn = lo > 0 || hi < lastIdx;
@@ -132,7 +127,7 @@ const MobileSearchOverlay = ({ open, onClose, initialParams = '' }) => {
     setStatus((p.get('availability') || '').split(',').map((s) => s.trim()).filter(Boolean));
     setPostedBy((p.get('postedBy') || '').split(',').map((s) => s.trim()).filter(Boolean));
     const t = tabFromParams(p);
-    const st = t === 'rent' || t === 'pg' ? RENT_STEPS : BUY_STEPS;
+    const st = t === 'rent-pg' ? RENT_STEPS : BUY_STEPS;
     const minP = Number(p.get('minPrice')) || 0;
     const maxP = Number(p.get('maxPrice')) || 0;
     const mi = Math.max(0, st.findIndex((v) => v !== null && v >= minP));
@@ -157,7 +152,13 @@ const MobileSearchOverlay = ({ open, onClose, initialParams = '' }) => {
       if (!live) return;
       setSuggestions(data.suggestions || []);
       setSugPlaces(data.places || []);
-      setOtherTabs(data.otherTabs || []);
+      // The server counts single tabs (rent, pg…); add them up per sheet tab.
+      const counts = {};
+      (data.otherTabs || []).forEach((o) => {
+        const key = toSheetTab(o.tab);
+        counts[key] = Math.min(99, (counts[key] || 0) + o.count);
+      });
+      setOtherTabs(Object.entries(counts).map(([key, count]) => ({ tab: key, count })).sort((a, b) => b.count - a.count));
       setSugLoading(false);
     }, 250);
     return () => { live = false; clearTimeout(timer); };
@@ -221,8 +222,8 @@ const MobileSearchOverlay = ({ open, onClose, initialParams = '' }) => {
   };
 
   const typeList = TYPES[tab];
-  const showBhk = ['buy', 'rent', 'pg'].includes(tab);
-  const showStatus = ['buy', 'commercial', 'plots'].includes(tab) && tab !== 'plots';
+  const showBhk = tab !== 'commercial';
+  const showStatus = tab !== 'rent-pg';
   const countFor = { types: types.length, bhk: bhks.length, status: status.length, posted: postedBy.length };
   const filterCount = types.length + bhks.length + status.length + postedBy.length + (budgetOn ? 1 : 0);
 
@@ -250,8 +251,7 @@ const MobileSearchOverlay = ({ open, onClose, initialParams = '' }) => {
     });
     const params = new URLSearchParams(base);
     if (allPlaces.length) params.set('areas', allPlaces.join(','));
-    const baseTypes = tab === 'plots' && types.length === 0 ? ['Plot / Land'] : types;
-    const chosenTypes = [...new Set([...baseTypes, ...parsedTypes])];
+    const chosenTypes = [...new Set([...types, ...parsedTypes])];
     if (chosenTypes.length) params.set('subType', chosenTypes.join(','));
     const allBhks = [...new Set([...(showBhk ? bhks : []), ...parsedBhks])];
     if (allBhks.length) params.set('bhkType', allBhks.join(','));
@@ -589,7 +589,7 @@ const MobileSearchOverlay = ({ open, onClose, initialParams = '' }) => {
                         </span>
                         {r.tab && (
                           <span className="shrink-0 rounded bg-gray-100 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-gray-500">
-                            {r.tab}
+                            {SEARCH_TAB_LABEL[r.tab] || r.tab}
                           </span>
                         )}
                       </div>
@@ -638,7 +638,7 @@ const MobileSearchOverlay = ({ open, onClose, initialParams = '' }) => {
 
           {panel === 'budget' && (
             <div className="mt-3">
-              <p className="text-[13px] font-semibold text-gray-700">Select price range{tab === 'rent' || tab === 'pg' ? ' (per month)' : ''}</p>
+              <p className="text-[13px] font-semibold text-gray-700">Select price range{tab === 'rent-pg' ? ' (per month)' : ''}</p>
               <p className="mb-3 mt-0.5 text-[12px] text-gray-500">₹{money(steps[lo])} - {steps[hi] === null ? `${money(steps[hi - 1])}+` : `₹${money(steps[hi])}`}</p>
               <div className="relative mx-2 h-7">
                 <div className="absolute left-0 right-0 top-1/2 h-1 -translate-y-1/2 rounded-full bg-gray-200" />

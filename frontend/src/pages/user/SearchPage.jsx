@@ -15,6 +15,7 @@ import { addRecentSearch } from '../../utils/recentActivity';
 import SearchSuggestions from '../../components/user/SearchSuggestions';
 import MobileSearchOverlay from '../../components/user/MobileSearchOverlay';
 import { goBackOrHome } from '../../utils/navigation';
+import { isCombinedTab } from '../../utils/searchTabs';
 const getAvailablePropertyTypes = (category, subCategory) => {
     if (category === 'Paying Guest') {
         return [
@@ -483,6 +484,8 @@ const SearchPage = () => {
                 delete params.transactionType;
             }
 
+            dropDealForCombinedTab(params);
+
             if (location) {
                 params.lat = location.lat;
                 params.lng = location.lng;
@@ -607,6 +610,13 @@ const SearchPage = () => {
             }, 0);
             return nextFilters;
         });
+    };
+
+    // "Rent/PG" results are decided by the tab alone. Older PG listings can carry an
+    // unrelated transactionType, so also sending 'rent,pg' would hide them.
+    const dropDealForCombinedTab = (params) => {
+        if (params.tab === 'rent-pg') delete params.transactionType;
+        return params;
     };
 
     const getParamsFromFilters = (targetFilters) => {
@@ -771,10 +781,12 @@ const SearchPage = () => {
         const targetProjects = Array.isArray(targetFilters.projects) ? targetFilters.projects : (typeof targetFilters.projects === 'string' ? targetFilters.projects.split(',').filter(Boolean) : []);
         if (targetProjects.length > 0) params.projects = targetProjects.join(',');
 
-        // The search sheet's tab (buy / rent / pg / commercial / plots) keeps results to
+        // The search sheet's tab (buy-plots / rent-pg / commercial, or a single one) keeps results to
         // listings posted under that tab. Carried only while it still agrees with the
         // category chosen on this page, so switching category here drops it.
         const tabMatches = {
+            'buy-plots': params.transactionType === 'sell' && !params.propertyCategory,
+            'rent-pg': params.transactionType === 'rent,pg' && !params.propertyCategory,
             buy: params.transactionType === 'sell' && !params.propertyCategory,
             plots: params.transactionType === 'sell',
             rent: params.transactionType === 'rent',
@@ -782,6 +794,8 @@ const SearchPage = () => {
             commercial: params.propertyCategory === 'Commercial'
         };
         if (targetFilters.tab && tabMatches[targetFilters.tab]) params.tab = targetFilters.tab;
+        // A combined tab spans two categories; a single category id would hide one of them.
+        if (isCombinedTab(params.tab)) params.type = 'all';
 
         return params;
     };
@@ -799,7 +813,7 @@ const SearchPage = () => {
         const fetchPreviewCount = async () => {
             setPreviewLoading(true);
             try {
-                const params = getParamsFromFilters(filters);
+                const params = dropDealForCombinedTab(getParamsFromFilters(filters));
                 if (location) {
                     params.lat = location.lat;
                     params.lng = location.lng;

@@ -3,6 +3,7 @@ import { ArrowUpRight, Building2, ChevronRight, Clock, MapPin, Search } from 'lu
 import { api } from '../../services/apiService';
 import { addRecentSearch, getRecentSearches } from '../../utils/recentActivity';
 import { getPreferredCity } from '../../utils/locationPreference';
+import { SEARCH_TAB_LABEL } from '../../utils/searchTabs';
 
 /**
  * Portal-style search dropdown, grouped like other property apps:
@@ -33,7 +34,6 @@ const TAB_PARAMS = {
   commercial: { tab: 'commercial', propertyCategory: 'Commercial' },
   plots: { tab: 'plots', transactionType: 'sell', subType: 'Plot / Land' }
 };
-const TAB_LABEL = { buy: 'Buy', rent: 'Rent', pg: 'PG', commercial: 'Commercial', plots: 'Plots/Land' };
 
 const GROUP_TITLE = {
   project: 'Projects & Properties',
@@ -141,7 +141,7 @@ const SearchSuggestions = ({ query, open, onSelect, onPickPlace, onClose, tab, t
       ...(nothingHere ? data.otherTabs : []).map((o) => ({
         key: `tab-${o.tab}`,
         group: 'otherTab',
-        label: `Found ${o.count}${o.count >= 99 ? '+' : ''} for "${term}" in ${TAB_LABEL[o.tab] || o.tab}`,
+        label: `Found ${o.count}${o.count >= 99 ? '+' : ''} for "${term}" in ${SEARCH_TAB_LABEL[o.tab] || o.tab}`,
         url: `/search?${new URLSearchParams({ ...(TAB_PARAMS[o.tab] || {}), areas: term }).toString()}`
       }))
     ];
