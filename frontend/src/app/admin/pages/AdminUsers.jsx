@@ -309,21 +309,29 @@ const AdminUsers = () => {
 
     // Sidebar sub-links (All / Active / Blocked Users) deep-link here via
     // ?status=active|blocked so each one lands on a pre-filtered view.
-    const initialStatus = new URLSearchParams(location.search).get('status') || '';
+    const urlStatus = new URLSearchParams(location.search).get('status') || '';
     const [filters, setFilters] = useState({
         search: '',
         role: '',
-        status: initialStatus
+        status: urlStatus
     });
+
+    // The sub-links share this route, so the page stays mounted between them and
+    // must pick up the new status itself. location.key changes on every click.
+    const [navKey, setNavKey] = useState(location.key);
+    if (navKey !== location.key) {
+        setNavKey(location.key);
+        setFilters(prev => ({ ...prev, status: urlStatus }));
+        setCurrentPage(1);
+    }
 
     const [activeDropdown, setActiveDropdown] = useState(null);
     const [modalConfig, setModalConfig] = useState({ isOpen: false, title: '', message: '', type: 'danger', onConfirm: () => { } });
     const [isAddBrokerModalOpen, setIsAddBrokerModalOpen] = useState(false);
 
     const fetchUsers = useCallback(async (page, currentFilters) => {
-        const token = localStorage.getItem('adminToken');
-        if (!token) return;
-
+        // No token check here: adminService attaches the session itself. Returning
+        // early when `adminToken` was missing left the skeleton on screen forever.
         try {
             setLoading(true);
             const params = {
