@@ -1,7 +1,9 @@
 import axios from 'axios';
 
 const DEFAULT_BASE_URL = 'https://cloud.smsindiahub.in';
-const SMS_PATH = '/vendorsms/pushsms.aspx';
+// The older /vendorsms/pushsms.aspx answers "000" for this account, but the SMS
+// never reaches the phone.
+const SMS_PATH = '/api/mt/SendSMS';
 
 class SMSIndiaHubService {
   // SMS_INDIA_HUB_URL points at the Cloudflare Worker relay when the server
@@ -14,8 +16,6 @@ class SMSIndiaHubService {
   getCredentials() {
     return {
       apiKey: (process.env.SMSINDIAHUB_API_KEY || '').trim(),
-      user: (process.env.SMSINDIAHUB_USER || '').trim(),
-      password: (process.env.SMSINDIAHUB_PASSWORD || '').trim(),
       senderId: (process.env.SMSINDIAHUB_SENDER_ID || 'BGADEC').trim(),
       dltTemplateId: (process.env.SMSINDIAHUB_DLT_TE_ID || '1007282516644508833').trim(),
       appName: (process.env.SMS_APP_NAME || 'Get Right Home').trim(),
@@ -49,7 +49,7 @@ class SMSIndiaHubService {
     const senderId = creds.senderId || 'BGADEC';
     const dltId = (templateId || creds.dltTemplateId || '1007282516644508833').trim();
 
-    if (!apiKey && !creds.user) {
+    if (!apiKey) {
       console.warn('⚠️ [SMSIndiaHub] Missing SMSINDIAHUB_API_KEY in environment variables. SMS NOT SENT.');
       return { success: false, error: 'Missing API Key in environment variables' };
     }
@@ -65,27 +65,19 @@ class SMSIndiaHubService {
     const last4 = normalizedPhone.slice(-4);
     try {
       const params = new URLSearchParams({
-        msisdn: normalizedPhone,
-        sid: senderId,
-        msg: message,
-        fl: '0',
-        dc: '0',
-        gwid: '2'
+        APIKey: apiKey,
+        senderid: senderId,
+        channel: 'Trans',
+        DCS: '0',
+        flashsms: '0',
+        number: normalizedPhone,
+        text: message,
+        route: '04',
+        TemplateId: dltId,
+        DLTTemplateId: dltId
       });
-
-      if (apiKey) {
-        params.append('APIKey', apiKey);
-        params.append('password', apiKey);
-      }
-      if (creds.user) {
-        params.append('user', creds.user);
-      }
-      if (creds.password) {
-        params.append('password', creds.password);
-      }
-      if (dltId) {
-        params.append('templateid', dltId);
-        params.append('TemplateID', dltId);
+      if (creds.peId) {
+        params.append('PEId', creds.peId);
       }
 
       const url = this.getSmsUrl();
